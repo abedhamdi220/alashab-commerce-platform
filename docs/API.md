@@ -1,112 +1,112 @@
-# مرجع واجهات API وقنوات البث
+# API and Broadcast Channels Reference
 
-## مقدمة
+## Introduction
 
-كل المسارات التالية معرفة في [`routes/api.php`](../routes/api.php)، ما لم يذكر غير ذلك. يستجيب التطبيق بصيغة المساعد [`ApiResponse`](../app/Support/ApiResponse.php) في غالبية الواجهات. يجب أن يثبت فريق الاستعادة مخطط الاستجابة الدقيق واختبارات التكامل بعد استرجاع مشروع Laravel الكامل، لأن الحزمة الحالية لا تحتوي بيئة تشغيل قابلة لتنفيذ اختبارات HTTP.
+All the following routes are defined in [`routes/api.php`](../routes/api.php), unless stated otherwise. The application responds using the [`ApiResponse`](../app/Support/ApiResponse.php) helper format in most interfaces. The restoration team should confirm the exact response schema and the integration tests after recovering the complete Laravel project, because the current package does not contain a runtime environment capable of executing HTTP tests.
 
-| فئة الواجهة | المصادقة/السياق | الاستخدام |
+| Interface category | Authentication/context | Use |
 |---|---|---|
-| Webhooks | توقيع Meta أو سر Evolution | استقبال رسائل منصات خارجية. |
-| واجهة المتجر | `{merchant}` في المسار عبر `ResolveMerchant` | بيانات العميل العامة لتاجر محدد. |
-| جلسة/رمز التاجر | `auth:sanctum` وقدرة `dashboard:access` | عمليات الإدارة وMini-CRM. |
-| صفحات الويب | جلسة Laravel `auth` | عرض لوحة الإدارة ووسائط المنتجات. |
+| Webhooks | A Meta signature or an Evolution secret | Receiving messages from external platforms. |
+| Storefront API | `{merchant}` in the path via `ResolveMerchant` | Public customer data for a specific merchant. |
+| Merchant session/token | `auth:sanctum` and the `dashboard:access` ability | Administration operations and the mini-CRM. |
+| Web pages | A Laravel `auth` session | Displaying the admin dashboard and product media. |
 
-## 1. Webhooks والمصادقة
+## 1. Webhooks and Authentication
 
-تدخل Webhooks مباشرة إلى طابور العمل لتقليل زمن استجابة الطرف الخارجي. لا تضف عليها مصادقة تاجر أو `{merchant}`؛ تحديد التاجر يأتي من البيانات الموثقة داخل الحمولة، كما هو موضح في [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php).
+Webhooks go directly into the work queue to reduce the external party's response time. Do not add merchant authentication or `{merchant}` to them; the merchant is determined from the verified data inside the payload, as shown in [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php).
 
-| الطريقة والمسار | الحماية | المتحكم | النتيجة |
+| Method and route | Protection | Controller | Result |
 |---|---|---|---|
-| `GET /api/meta/webhook` | `META_VERIFY_TOKEN` في query | `WebhookController@verifyWebhook` | استجابة challenge للتحقق من Meta. |
-| `POST /api/meta/webhook` | `X-Hub-Signature-256` و`META_APP_SECRET` | `WebhookController@handleWebhook` | دفع الحمولة إلى job لمعالجة Meta. |
-| `POST /api/webhook/evolution` | ترويسة سرية قابلة للضبط | `WebhookController@handleEvolutionWebhook` | قبول `messages.upsert` وربط instance بالتاجر ثم دفع job. |
-| `POST /api/login` | محدد السرعة `6/دقيقة` | `AuthController@login` | إنشاء رمز Sanctum للتاجر. |
-| `POST /api/logout` | `auth:sanctum` | `AuthController@logout` | إلغاء الرمز المستخدم. |
+| `GET /api/meta/webhook` | `META_VERIFY_TOKEN` in the query | `WebhookController@verifyWebhook` | A challenge response for Meta verification. |
+| `POST /api/meta/webhook` | `X-Hub-Signature-256` and `META_APP_SECRET` | `WebhookController@handleWebhook` | Pushing the payload to a job for Meta processing. |
+| `POST /api/webhook/evolution` | A configurable secret header | `WebhookController@handleEvolutionWebhook` | Accepting `messages.upsert`, linking the instance to the merchant, then pushing a job. |
+| `POST /api/login` | A rate limiter of `6/minute` | `AuthController@login` | Creating a Sanctum token for the merchant. |
+| `POST /api/logout` | `auth:sanctum` | `AuthController@logout` | Revoking the token in use. |
 
-## 2. واجهة المتجر العامة
+## 2. The Public Storefront API
 
-جميع المسارات التالية تحت البادئة `/api/stores/{merchant}`. يشير `merchant` إلى `store_slug` أو id احتياطيًا، ويطبّق middleware العزل قبل الوصول إلى المتحكم. لا تستخدم معرف منتج من متجر آخر؛ تقوم آليات النطاق والتحقق بإخفائه أو رفضه.
+All the following routes are under the prefix `/api/stores/{merchant}`. `merchant` refers to the `store_slug`, or the id as a fallback, and the isolation middleware is applied before reaching the controller. Do not use a product ID from another store; the scoping and validation mechanisms hide or reject it.
 
-| الطريقة والمسار | المتحكم | الغرض | ضوابط بارزة |
+| Method and route | Controller | Purpose | Notable controls |
 |---|---|---|---|
-| `GET /products` | `ProductController@index` | قائمة المنتجات النشطة مع بحث/فلاتر بحسب المتحكم | تحميل الفئة والوسائط والمراجعات المقبولة فقط. |
-| `GET /products/bestsellers` | `ProductController@bestsellers` | المنتجات النشطة الموسومة كأكثر مبيعًا | يتطلب `is_bestseller=true`. |
-| `GET /products/newest` | `ProductController@newest` | أحدث المنتجات النشطة | نقطة منفصلة عن الفلترة العامة. |
-| `GET /categories` | `CategoryController@index` | الفئات النشطة | مرتبة بالاسم. |
-| `GET /settings` | `SettingsController@index` | العملة ورقم استقبال الطلبات وحد الشحن المجاني | يعرض payload عامًا فقط، دون tokens. |
-| `GET /products/{productId}/reviews` | `ReviewController@index` | التقييمات العامة للمنتج | يعرض المقبول فقط. |
-| `POST /products/{productId}/reviews` | `ReviewController@store` | إرسال تقييم جديد | محدد إلى `10/دقيقة` ويخضع للمراجعة. |
-| `GET /favorites` | `FavoriteController@index` | مفضلة زائر المتجر | محدد إلى `60/دقيقة`. |
-| `POST /products/{productId}/favorite` | `FavoriteController@store` | إضافة إلى المفضلة | محدد إلى `30/دقيقة`. |
-| `DELETE /products/{productId}/favorite` | `FavoriteController@destroy` | إزالة من المفضلة | محدد إلى `30/دقيقة`. |
-| `POST /checkout/build-message` | `CheckoutController@buildMessage` | التحقق من السلة وتكوين رابط WhatsApp | محدد إلى `20/دقيقة`؛ لا ينشئ Order في قاعدة البيانات. |
+| `GET /products` | `ProductController@index` | A list of active products with search/filters as the controller defines | Loads the category, media, and approved reviews only. |
+| `GET /products/bestsellers` | `ProductController@bestsellers` | Active products tagged as best-sellers | Requires `is_bestseller=true`. |
+| `GET /products/newest` | `ProductController@newest` | The newest active products | An endpoint separate from the general filtering. |
+| `GET /categories` | `CategoryController@index` | Active categories | Sorted by name. |
+| `GET /settings` | `SettingsController@index` | Currency, the order-receiving number, and the free-shipping threshold | Exposes a public payload only, without tokens. |
+| `GET /products/{productId}/reviews` | `ReviewController@index` | The product's public reviews | Shows approved ones only. |
+| `POST /products/{productId}/reviews` | `ReviewController@store` | Submitting a new review | Limited to `10/minute` and subject to moderation. |
+| `GET /favorites` | `FavoriteController@index` | The storefront visitor's favorites | Limited to `60/minute`. |
+| `POST /products/{productId}/favorite` | `FavoriteController@store` | Adding to favorites | Limited to `30/minute`. |
+| `DELETE /products/{productId}/favorite` | `FavoriteController@destroy` | Removing from favorites | Limited to `30/minute`. |
+| `POST /checkout/build-message` | `CheckoutController@buildMessage` | Verifying the cart and composing the WhatsApp link | Limited to `20/minute`; does not create an Order in the database. |
 
-### عقد Checkout المهم
+### The Important Checkout Contract
 
-يتوقع `POST /checkout/build-message` كائن `customer` يحوي `name` و`phone` الإلزاميين، و`address` و`note` اختياريين، ومصفوفة `items` من `id` و`quantity`. يتحقق الخادم من أن المنتج نشط وينتمي إلى المتجر، ثم من كمية المخزون إن كانت محددة. تتضمن الاستجابة الناجحة رابط `whatsappUrl` و`subtotal`؛ أما غياب رقم WhatsApp الصحيح فينتج رمزًا وظيفيًا `merchant_whatsapp_unavailable`.
+`POST /checkout/build-message` expects a `customer` object containing the required `name` and `phone`, and the optional `address` and `note`, and an `items` array of `id` and `quantity`. The server verifies that the product is active and belongs to the store, and then verifies the stock quantity if one is set. A successful response includes a `whatsappUrl` link and the `subtotal`; the absence of a valid WhatsApp number produces a functional code `merchant_whatsapp_unavailable`.
 
-| حقل | القيد المتحقق منه | ملاحظة للواجهة |
+| Field | Verified constraint | Note for the frontend |
 |---|---|---|
-| `customer.name` | نص مطلوب حتى 255 حرفًا | لا تعتمد على التحقق في المتصفح وحده. |
-| `customer.phone` | نص مطلوب حتى 30 حرفًا | يظهر ضمن رسالة WhatsApp ولا يحوّله هذا endpoint إلى حساب عميل. |
-| `customer.address` | اختياري حتى 255 حرفًا | يعرض في الرسالة عند توفره. |
-| `customer.note` | اختياري حتى 500 حرف | يعرض في الرسالة عند توفره. |
-| `items[].id` | منتج قائم ونشط للتاجر | لا تقبل الواجهة رقمًا خارج البيانات المحمّلة. |
-| `items[].quantity` | عدد صحيح موجب | يعاد فحص الحد مقابل مخزون المنتج على الخادم. |
+| `customer.name` | Required text up to 255 characters | Do not rely on browser validation alone. |
+| `customer.phone` | Required text up to 30 characters | Appears in the WhatsApp message, and this endpoint does not convert it into a customer account. |
+| `customer.address` | Optional up to 255 characters | Shown in the message when available. |
+| `customer.note` | Optional up to 500 characters | Shown in the message when available. |
+| `items[].id` | An existing, active product of the merchant | The frontend does not accept a number outside the loaded data. |
+| `items[].quantity` | A positive integer | The limit is rechecked against the product's stock on the server. |
 
-## 3. واجهة التاجر المحمية
+## 3. The Protected Merchant API
 
-مسارات هذا القسم داخل مجموعة `auth:sanctum` مع قدرة `dashboard:access`، عدا `logout`. يحتاج عميل API إلى رمز صحيح وقدرة صادرة للمستخدم المناسب. لا تخلط هذه الآلية مع جلسة صفحات Blade إلا بعد اختبار إعداد Sanctum وCSRF في المشروع المستعاد.
+The routes in this section are inside the `auth:sanctum` group with the `dashboard:access` ability, except `logout`. The API client needs a valid token and an ability issued to the appropriate user. Do not mix this mechanism with the Blade pages' session until the Sanctum and CSRF configuration has been tested in the restored project.
 
-| الطريقة والمسار | المتحكم | الغرض | حد الطلب |
+| Method and route | Controller | Purpose | Request limit |
 |---|---|---|---|
-| `GET /api/categories` | `CategoryController@merchantIndex` | جميع فئات التاجر، بما فيها غير النشطة، مع عدد المنتجات. | — |
-| `POST /api/categories` | `CategoryController@store` | إنشاء فئة. | `30/دقيقة` |
-| `PATCH /api/categories/{category}` | `CategoryController@update` | تعديل فئة. | `30/دقيقة` |
-| `DELETE /api/categories/{category}` | `CategoryController@destroy` | حذف فئة. | `30/دقيقة` |
-| `GET /api/products` | `ProductController@merchantIndex` | جميع منتجات التاجر إدارية. | — |
-| `POST /api/products` | `ProductController@store` | إنشاء منتج ووسائط gallery. | `30/دقيقة` |
-| `PATCH /api/products/{product}` | `ProductController@update` | تعديل المنتج أو استبدال وسائط gallery. | `30/دقيقة` |
-| `DELETE /api/products/{product}` | `ProductController@destroy` | حذف لين للمنتج. | `30/دقيقة` |
-| `GET /api/messages` | `MessageController@index` | صندوق الوارد الموحّد. | — |
-| `POST /api/messages/{customer}/reply` | `MessageController@reply` | إرسال رد من المنصة المناسبة. | — |
-| `GET /api/customers` | `CustomerController@index` | قوائم Mini-CRM. | — |
-| `GET /api/customers/{customer}` | `CustomerController@show` | تفصيل العميل والبيانات المرتبطة. | — |
-| `PATCH /api/customers/{customer}` | `CustomerController@update` | تحديث بيانات العميل. | `30/دقيقة` |
-| `POST /api/orders/from-chat` | `OrderController@storeFromChat` | إنشاء طلب من محادثة. | `60/دقيقة` |
-| `GET /api/orders/{order}` | `OrderController@show` | تفاصيل طلب. | — |
-| `PATCH /api/orders/{order}/tag` | `OrderController@updateTag` | تعديل وسم/تصنيف الطلب. | — |
-| `POST /api/orders/{order}/items` | `OrderItemController@store` | إضافة عنصر مع فحص مخزون ومعاملة. | `30/دقيقة` |
-| `DELETE /api/order-items/{orderItem}` | `OrderItemController@destroy` | حذف عنصر طلب. | `30/دقيقة` |
-| `GET /api/reports/sales` | `ReportController@index` | عدد طلبات اليوم والطلبات المشحونة. | — |
+| `GET /api/categories` | `CategoryController@merchantIndex` | All the merchant's categories, including inactive ones, with the product count. | — |
+| `POST /api/categories` | `CategoryController@store` | Create a category. | `30/minute` |
+| `PATCH /api/categories/{category}` | `CategoryController@update` | Edit a category. | `30/minute` |
+| `DELETE /api/categories/{category}` | `CategoryController@destroy` | Delete a category. | `30/minute` |
+| `GET /api/products` | `ProductController@merchantIndex` | All the merchant's products, administratively. | — |
+| `POST /api/products` | `ProductController@store` | Create a product and gallery media. | `30/minute` |
+| `PATCH /api/products/{product}` | `ProductController@update` | Edit the product or replace gallery media. | `30/minute` |
+| `DELETE /api/products/{product}` | `ProductController@destroy` | Soft-delete the product. | `30/minute` |
+| `GET /api/messages` | `MessageController@index` | The unified inbox. | — |
+| `POST /api/messages/{customer}/reply` | `MessageController@reply` | Send a reply from the appropriate platform. | — |
+| `GET /api/customers` | `CustomerController@index` | Mini-CRM lists. | — |
+| `GET /api/customers/{customer}` | `CustomerController@show` | Customer details and related data. | — |
+| `PATCH /api/customers/{customer}` | `CustomerController@update` | Update customer data. | `30/minute` |
+| `POST /api/orders/from-chat` | `OrderController@storeFromChat` | Create an order from a conversation. | `60/minute` |
+| `GET /api/orders/{order}` | `OrderController@show` | Order details. | — |
+| `PATCH /api/orders/{order}/tag` | `OrderController@updateTag` | Edit the order's tag/classification. | — |
+| `POST /api/orders/{order}/items` | `OrderItemController@store` | Add an item with a stock check and a transaction. | `30/minute` |
+| `DELETE /api/order-items/{orderItem}` | `OrderItemController@destroy` | Delete an order item. | `30/minute` |
+| `GET /api/reports/sales` | `ReportController@index` | The number of today's orders and shipped orders. | — |
 
-## 4. التفاعل والإعدادات وربط WhatsApp
+## 4. Engagement, Settings, and WhatsApp Linking
 
-تعالج واجهات التفاعل المراجعات والمفضلة، فيما تحفظ واجهات الإعدادات القيم العامة في `settings` والقيم التكاملية الحساسة على المستخدم. تملك لوحة التاجر صفحة QR مستقلة عن رقم WhatsApp الذي يستخدمه checkout؛ الأول جلسة Evolution للرسائل، والثاني رقم استقبال طلبات السلة.
+The engagement interfaces handle reviews and favorites, while the settings interfaces store public values in `settings` and sensitive integration values on the user. The merchant dashboard has a QR page that is independent of the WhatsApp number used by checkout; the former is the Evolution session for messages, and the latter is the number that receives cart orders.
 
-| الطريقة والمسار | المتحكم | النتيجة |
+| Method and route | Controller | Result |
 |---|---|---|
-| `GET /api/admin/reviews` | `ReviewController@adminIndex` | قائمة مراجعات بحسب الحالة. |
-| `GET /api/admin/reviews/pending` | `ReviewController@pendingReviews` | المراجعات المعلقة. |
-| `PATCH /api/admin/reviews/{review}/approve` | `ReviewController@approve` | اعتماد مراجعة. |
-| `PATCH /api/admin/reviews/{review}/reject` | `ReviewController@reject` | رفض مراجعة مع سبب إن أرسل. |
-| `DELETE /api/admin/reviews/{review}` | `ReviewController@destroy` | حذف مراجعة. |
-| `GET /api/admin/favorites` | `FavoriteController@adminIndex` | رؤية التفضيلات إدارياً. |
-| `GET /api/settings/internal` | `SettingsController@internal` | إعدادات التاجر والربط دون كشف token. |
-| `PUT /api/settings` | `SettingsController@update` | تحديث العملة، أرقام WhatsApp، الشحن، ومعرفات/رموز Meta. |
-| `POST /api/whatsapp/connect` | `WhatsAppConnectionController@connect` | إنشاء/استعادة instance وضبط Webhook وإعادة QR/الحالة. |
-| `GET /api/whatsapp/status` | `WhatsAppConnectionController@status` | حالة جلسة Evolution الحالية. |
+| `GET /api/admin/reviews` | `ReviewController@adminIndex` | A list of reviews by status. |
+| `GET /api/admin/reviews/pending` | `ReviewController@pendingReviews` | Pending reviews. |
+| `PATCH /api/admin/reviews/{review}/approve` | `ReviewController@approve` | Approve a review. |
+| `PATCH /api/admin/reviews/{review}/reject` | `ReviewController@reject` | Reject a review with a reason if one is sent. |
+| `DELETE /api/admin/reviews/{review}` | `ReviewController@destroy` | Delete a review. |
+| `GET /api/admin/favorites` | `FavoriteController@adminIndex` | Viewing favorites administratively. |
+| `GET /api/settings/internal` | `SettingsController@internal` | Merchant and linking settings without exposing tokens. |
+| `PUT /api/settings` | `SettingsController@update` | Update the currency, WhatsApp numbers, shipping, and Meta identifiers/tokens. |
+| `POST /api/whatsapp/connect` | `WhatsAppConnectionController@connect` | Create/restore the instance, set up the webhook, and return the QR code/status. |
+| `GET /api/whatsapp/status` | `WhatsAppConnectionController@status` | The current Evolution session status. |
 
-## 5. الصفحات وقنوات البث
+## 5. Pages and Broadcast Channels
 
-تعرّف [`routes/web.php`](../routes/web.php) مسارات واجهة Blade. `GET /media/{media}` يعرض وسائط المنتج العامة، فيما تبقى صفحات `/admin/*` خلف جلسة `auth`. يمكن استخدام `/login` للدخول و`POST /logout` للخروج، ويوجد `/dashboard` المختصر المتوافق مع التوجيه بعد الدخول.
+[`routes/web.php`](../routes/web.php) defines the Blade interface routes. `GET /media/{media}` displays public product media, while the `/admin/*` pages remain behind the `auth` session. `/login` can be used to sign in and `POST /logout` to sign out, and there is a short `/dashboard` route compatible with the post-login redirect.
 
-| القناة | تعريف الوصول | الحدث المتوقع |
+| Channel | Access definition | Expected event |
 |---|---|---|
-| `private-merchant.{merchantId}` | المستخدم الحالي يجب أن يملك id نفسه | `MessageReceived` بعد معالجة رسالة واردة. |
+| `private-merchant.{merchantId}` | The current user must own the same id | `MessageReceived` after an incoming message is processed. |
 
-تحتاج الواجهة إلى مصادقة صحيحة على نقطة البث وإعداد Reverb/Pusher متناسق. لا تعد القناة عامة، ولا تفتحها بدعوى تسهيل اختبار الإنتاج.
+The frontend needs proper authentication on the broadcast endpoint and a consistent Reverb/Pusher configuration. The channel is not public, and do not open it under the pretext of making production testing easier.
 
-## 6. ملاحظات التكامل
+## 6. Integration Notes
 
-يجب اعتبار هذا المرجع خريطة مصدرية لا مواصفة إصدارية. قبل بناء عميل مغاير أو تطبيق جوال، شغّل اختبارات تكامل ضد النسخة المستعادة، وثّق HTTP status codes وschema الفعليين، واختبر مسارات الخطأ خصوصًا: متجر غير موجود، منتج خارج نطاق التاجر، مخزون غير كافٍ، رقم WhatsApp غير مضبوط، ومفتاح Webhook غير مطابق.
+This reference should be considered a source map, not a release specification. Before building a different client or a mobile application, run integration tests against the restored version, document the actual HTTP status codes and schemas, and test the error paths especially: a store that does not exist, a product outside the merchant's scope, insufficient stock, an unconfigured WhatsApp number, and a mismatched webhook key.

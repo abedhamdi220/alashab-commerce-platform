@@ -1,72 +1,72 @@
-# ملاحظات الأمان وإدارة الأسرار
+# Security Notes and Secrets Management
 
-## 1. ملخص المراجعة
+## 1. Review Summary
 
-راجعت الملفات المستلمة قبل الرفع الخاص. كانت بيانات اعتماد MySQL لـEvolution مضمنة نصيًا في [`evolution/docker-compose.yml`](../evolution/docker-compose.yml) و[`evolution/create-evolution-database.sql`](../evolution/create-evolution-database.sql). حُذفت القيم القابلة للاستخدام من النسخة المرفوعة واستبدلت بمتغيرات بيئة إلزامية وقوالب غير سرية. لا توجد ملفات `.env` ضمن المستودع، ويمنع [`.gitignore`](../.gitignore) إضافتها مستقبلًا.
+The received files were reviewed before being uploaded to this repository. The MySQL credentials for Evolution were embedded in plaintext in [`evolution/docker-compose.yml`](../evolution/docker-compose.yml) and [`evolution/create-evolution-database.sql`](../evolution/create-evolution-database.sql). The usable values were removed from the uploaded version and replaced with mandatory environment variables and non-secret templates. There are no `.env` files in the repository, and [`.gitignore`](../.gitignore) prevents adding them in the future.
 
-| الموقع | الحالة قبل التحصين | المعالجة في هذا المستودع |
+| Location | State before hardening | Remediation in this repository |
 |---|---|---|
-| `evolution/docker-compose.yml` | كلمة مرور مستخدم MySQL وكلمة مرور root مضمنتان نصيًا. | استخدام `EVOLUTION_DB_PASSWORD` و`EVOLUTION_DB_ROOT_PASSWORD` من `evolution/.env` المحلي. |
-| `evolution/create-evolution-database.sql` | كلمة مرور مستخدم Evolution مضمنة نصيًا. | تحويل النص إلى قالب placeholder يتطلب استبدالًا محليًا قبل التنفيذ. |
-| إعداد Evolution | لا يوجد قالب محكوم لإعدادات البيئة. | إضافة [`evolution/.env.example`](../evolution/.env.example) بلا قيم حقيقية. |
-| إعداد التطبيق | لا يوجد قالب متغيرات بيئة في الحزمة. | إضافة [`.env.example`](../.env.example) لعقد الإعداد المتوقع من الشفرة. |
+| `evolution/docker-compose.yml` | The MySQL user password and the root password were embedded in plaintext. | Using `EVOLUTION_DB_PASSWORD` and `EVOLUTION_DB_ROOT_PASSWORD` from the local `evolution/.env`. |
+| `evolution/create-evolution-database.sql` | The Evolution user password was embedded in plaintext. | Converting the script into a placeholder template that requires local substitution before execution. |
+| Evolution configuration | There was no controlled template for environment settings. | Adding [`evolution/.env.example`](../evolution/.env.example) with no real values. |
+| Application configuration | There was no environment-variable template in the package. | Adding [`.env.example`](../.env.example) for the configuration contract expected by the code. |
 
-> **إجراء مطلوب عند الاشتباه بأن القيم القديمة استُخدمت خارج بيئة محلية:** دوّر كلمات المرور والمفاتيح فورًا. إن كانت كلمة مرور MySQL أو مفتاح Evolution أو رمز Meta قد استُخدمت في خدمة متصلة بالإنترنت، فاعتبرها مكشوفة ولا تكتف بحذفها من Git.
+> **Required action if you suspect the old values were used outside a local environment:** Rotate the passwords and keys immediately. If the MySQL password, the Evolution key, or the Meta token was used in an internet-connected service, treat it as exposed and do not settle for deleting it from Git.
 
-## 2. ضوابط موجودة في الشفرة
+## 2. Controls Present in the Code
 
-تحتوي الشفرة على عدة ضوابط جيدة يجب الحفاظ عليها أثناء الاستعادة أو إعادة البناء. لا تعني هذه الضوابط أن التكوين المنتج آمن تلقائيًا؛ تبقى مفاتيح البيئة، الشبكات، العمال، وreverse proxy جزءًا من السطح الأمني.
+The code contains several good controls that must be preserved during restoration or rebuilding. These controls do not mean that the resulting configuration is secure automatically; the environment keys, the networks, the workers, and the reverse proxy remain part of the security surface.
 
-| الضابط | موضعه | ما يحميه |
+| Control | Location | What it protects |
 |---|---|---|
-| عزل متعدد المتاجر مغلق افتراضيًا | [`MerchantScope`](../app/Models/Scopes/MerchantScope.php) | يمنع قراءة بيانات جميع التجار عند غياب سياق متجر أو مستخدم. |
-| حماية Webhook Meta | [`VerifyMetaSignature`](../app/Http/Middleware/VerifyMetaSignature.php) | يتحقق HMAC SHA-256 من الحمولة قبل المعالجة. |
-| حماية Webhook Evolution | [`VerifyEvolutionWebhook`](../app/Http/Middleware/VerifyEvolutionWebhook.php) | يطلب ترويسة secret قابلة للتكوين قبل القبول. |
-| تقييد الطلبات | [`routes/api.php`](../routes/api.php) | يحد محاولات الدخول والكتابة الحساسة وcheckout والتقييمات. |
-| إخفاء/تشفير tokens | [`User`](../app/Models/User.php) و[`SettingsController`](../app/Http/Controllers/Api/SettingsController.php) | يخفي حقول رمز الوصول ويستخدم cast `encrypted` للرموز الحساسة. |
-| الوصول إلى قناة بث خاصة | [`routes/channels.php`](../routes/channels.php) | يقصر قناة التاجر على مالك id نفسه. |
-| تنزيل وسائط مقيد | [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php) | يقيد المضيفين لـHTTPS، نوع MIME، والحجم الأقصى 10 MiB. |
-| حماية صفحات الإدارة | [`routes/web.php`](../routes/web.php) | تعتمد صفحات `/admin` على middleware `auth` الخادمي. |
+| Fail-closed multi-store isolation | [`MerchantScope`](../app/Models/Scopes/MerchantScope.php) | Prevents reading all merchants' data when a store or user context is absent. |
+| Meta webhook protection | [`VerifyMetaSignature`](../app/Http/Middleware/VerifyMetaSignature.php) | Verifies the HMAC SHA-256 of the payload before processing. |
+| Evolution webhook protection | [`VerifyEvolutionWebhook`](../app/Http/Middleware/VerifyEvolutionWebhook.php) | Requires a configurable secret header before acceptance. |
+| Request throttling | [`routes/api.php`](../routes/api.php) | Limits login attempts, sensitive writes, checkout, and reviews. |
+| Hiding/encrypting tokens | [`User`](../app/Models/User.php) and [`SettingsController`](../app/Http/Controllers/Api/SettingsController.php) | Hides the access-token fields and uses an `encrypted` cast for sensitive tokens. |
+| Access to a private broadcast channel | [`routes/channels.php`](../routes/channels.php) | Restricts the merchant's channel to the owner of the same id. |
+| Restricted media download | [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php) | Restricts hosts to HTTPS, the MIME type, and a maximum size of 10 MiB. |
+| Protecting the admin pages | [`routes/web.php`](../routes/web.php) | The `/admin` pages rely on the server-side `auth` middleware. |
 
-## 3. إدارة الأسرار الصحيحة
+## 3. Proper Secrets Management
 
-تحتاج المنصة إلى أسرار تطبيقية ومتغيرات تكامل وقاعدة بيانات. احفظها في مدير أسرار المنصة أو آلية أسرار الاستضافة، ثم حقنها في عملية التشغيل. لا تضعها في ملف React عامة؛ كل قيمة تبدأ بـ`VITE_` تصبح قابلة للقراءة في المتصفح، ولذلك يجب أن تحتوي فقط عناوين عامة ومفتاح Reverb عام مخصص للبث، لا رموز وصول أو secrets.
+The platform needs application secrets, integration variables, and database credentials. Store them in the platform's secrets manager or the hosting provider's secrets mechanism, then inject them into the running process. Do not put them in a public React file; every value that starts with `VITE_` becomes readable in the browser, so it should contain only public addresses and a public Reverb key dedicated to broadcasting, not access tokens or secrets.
 
-| السر أو القيمة | مكان التخزين المناسب | لا تضعه في |
+| Secret or value | Appropriate storage location | Do not put it in |
 |---|---|---|
-| `APP_KEY` وبيانات Laravel DB | secrets manager أو `.env` خادم محمي | Git أو حزمة الواجهة. |
-| `META_APP_SECRET` و`META_VERIFY_TOKEN` | secrets manager للخلفية | JavaScript أو إعداد عميل. |
-| رمز WhatsApp/Messenger للتاجر | قاعدة بيانات مشفرة/خدمة أسرار وفق التصميم | سجل الطلبات أو response API أو صفحة Blade. |
-| `EVOLUTION_API_KEY` وWebhook secret | `.env` Evolution/Laravel محميان | compose committed أو QR screen أو log. |
-| كلمات مرور MySQL Evolution | `evolution/.env` أو خدمة أسرار | SQL template أو Compose أو وصف تذكرة. |
-| `VITE_API_BASE_URL` و`VITE_BACKEND_ORIGIN` | build/runtime config عام | ليست أسرارًا، لكنها تتطلب قيمة البيئة الصحيحة. |
+| `APP_KEY` and the Laravel DB credentials | A secrets manager or a protected server `.env` | Git or the frontend bundle. |
+| `META_APP_SECRET` and `META_VERIFY_TOKEN` | A backend secrets manager | JavaScript or client configuration. |
+| The merchant's WhatsApp/Messenger token | An encrypted database/a secrets service according to the design | Request logs, an API response, or a Blade page. |
+| `EVOLUTION_API_KEY` and the webhook secret | A protected Evolution/Laravel `.env` | A committed compose file, a QR screen, or a log. |
+| Evolution MySQL passwords | `evolution/.env` or a secrets service | An SQL template, Compose, or a ticket description. |
+| `VITE_API_BASE_URL` and `VITE_BACKEND_ORIGIN` | Public build/runtime config | They are not secrets, but they require the correct environment value. |
 
-## 4. إجراءات النشر الآمن
+## 4. Secure Deployment Procedures
 
-ضع Evolution وقاعدة بياناته وRedis في شبكة خاصة. لا يجعل ربط المنفذ بـ`127.0.0.1` الخدمة آمنة وحده إن كان reverse proxy أو SSH tunneling أو إعداد الشبكة يعرّضها بلا ضوابط. استخدم HTTPS في كل نقطة علنية، وحدد origins المسموحة للواجهة، وأغلق منافذ قواعد البيانات وRedis عن الإنترنت العام.
+Place Evolution, its database, and Redis on a private network. Binding the port to `127.0.0.1` alone does not make the service secure if a reverse proxy, SSH tunneling, or the network setup exposes it without controls. Use HTTPS at every public endpoint, specify the allowed origins for the frontend, and close the database and Redis ports to the public internet.
 
-| الإجراء | الأولوية | سبب التنفيذ |
+| Action | Priority | Reason for doing it |
 |---|---|---|
-| توليد أسرار فريدة وطويلة لكل بيئة وتدوير القيم المحتملة الانكشاف | حرجة | النسخة المستلمة تضمنت قيمًا نصية يجب عدم إعادة استخدامها. |
-| ضبط URL webhook علني HTTPS وتثبيت secret | حرجة | وصول الرسائل لا يكفي دون تحقق صحيح من المصدر. |
-| تشغيل queue workers وfailed-job monitoring | عالية | يمر مسار الرسائل عبر Jobs؛ غياب العامل يوقف وظيفة المنتج. |
-| فرض TLS في Reverb/Proxy في الإنتاج ومراجعة `forceTLS` | عالية | ملف Echo الحالي مضبوط محليًا ولا ينبغي نسخه كما هو إلى الإنتاج. |
-| ضبط CORS وSanctum وCSRF بناءً على نطاقات الإنتاج | عالية | يفصل الواجهة العامة ولوحة التاجر ويقلل إساءة استخدام الرموز والجلسات. |
-| تقييد الوصول للشبكات الداخلية ونسخ قواعد البيانات احتياطيًا | عالية | MySQL وRedis وEvolution مكونات حساسة تشغيلًا وبيانات. |
-| إضافة SAST وsecret scanning وdependency scanning إلى CI | متوسطة | يمنع إعادة إدخال مفاتيح أو dependencies ضعيفة مع التغييرات. |
+| Generate unique, long secrets for each environment and rotate potentially exposed values | Critical | The received version included plaintext values that must not be reused. |
+| Set a public HTTPS webhook URL and fix the secret | Critical | Message arrival is not enough without proper verification of the source. |
+| Run queue workers and failed-job monitoring | High | The message path passes through Jobs; the absence of a worker stops a product function. |
+| Enforce TLS in Reverb/the proxy in production and review `forceTLS` | High | The current Echo file is configured locally and should not be copied as is to production. |
+| Set CORS, Sanctum, and CSRF based on production domains | High | Separates the public frontend from the merchant dashboard and reduces token and session abuse. |
+| Restrict access to internal networks and back up the databases | High | MySQL, Redis, and Evolution are sensitive components operationally and in terms of data. |
+| Add SAST, secret scanning, and dependency scanning to CI | Medium | Prevents reintroducing keys or weak dependencies with changes. |
 
-## 5. نقاط مراجعة عند الاستعادة
+## 5. Review Points on Restoration
 
-لا يمكن تأكيد إعدادات الحماية غير الموجودة في الحزمة، مثل سياسة CORS، إعدادات Sanctum التفصيلية، CSRF، إعداد خادم الويب، نسخ PHP/Node، سياسة الكوكيز، ومحتوى migrations. يجب مراجعتها ضمن الجذر المستعاد قبل الإطلاق. كما يجب مراجعة compatibility لإصدار Evolution API؛ image `latest` لا تضمن ثباتًا إنتاجيًا، ويستحسن تثبيت tag/sha مجرّب بعد اختبار واجهات QR وwebhook.
+Protection settings that are not in the package cannot be confirmed, such as the CORS policy, the detailed Sanctum settings, CSRF, the web server configuration, the PHP/Node versions, the cookie policy, and the content of the migrations. They must be reviewed within the restored root before launch. The compatibility of the Evolution API version should also be reviewed; the `latest` image does not guarantee production stability, and it is advisable to pin a tag/sha that has been tried after testing the QR and webhook interfaces.
 
-| موضوع يحتاج قرارًا/فحصًا | سبب عدم حسمه هنا | الإجراء المطلوب |
+| Topic needing a decision/check | Why it was not settled here | Required action |
 |---|---|---|
-| إصدارات الحزم | ملفات القفل غير مرفقة. | استرجاعها من المصدر الناجح وتحديثها وفق عملية مدروسة. |
-| migrations وقيود DB | غير موجودة. | فحص فهارس uniqueness وforeign keys، خصوصًا `merchant_id` ومعرفات المنصات. |
-| CORS/Sanctum | مجلد `config/` غير موجود. | تقييد origins وstateful domains، ثم اختبار API والـBlade. |
-| تخزين الوسائط | تهيئة Media Library/disks غير مرفقة. | تحديد disk خاص، أذونات، CDN، سياسة حذف ونسخ احتياطي. |
-| احتفاظ السجلات | config model activity غير مرفق. | ضبط مدة الاحتفاظ والخصوصية وحذف البيانات حسب السياسة القانونية. |
+| Package versions | The lock files are not attached. | Retrieve them from the successful source and update them through a deliberate process. |
+| Migrations and DB constraints | Not present. | Check the uniqueness indexes and foreign keys, especially `merchant_id` and platform identifiers. |
+| CORS/Sanctum | The `config/` folder is not present. | Restrict origins and stateful domains, then test the API and Blade. |
+| Media storage | The Media Library/disk configuration is not attached. | Specify a private disk, permissions, a CDN, and a deletion and backup policy. |
+| Log retention | The model activity config is not attached. | Set the retention period, privacy, and data deletion according to legal policy. |
 
-## 6. قائمة منع التسرب قبل كل Push
+## 6. Leak Prevention Checklist Before Every Push
 
-قبل اعتماد أي تغيير، افحص staged diff بحثًا عن `.env`، مفاتيح API، كلمات مرور، QR base64، ملفات session، سجلات HTTP، وتصديرات قواعد بيانات. تحقق أن تعديل Compose لا يعيد قيمة افتراضية قابلة للاستخدام، وأن كل token لا يظهر في responses أو Exceptions. لا تضع بيانات عميل أو رسائل حقيقية في fixtures أو اختبارات الواجهة.
+Before approving any change, inspect the staged diff for `.env`, API keys, passwords, QR base64, session files, HTTP logs, and database exports. Verify that the Compose change does not reintroduce a usable default value, and that no token appears in responses or exceptions. Do not put real customer data or messages in fixtures or frontend tests.

@@ -1,86 +1,86 @@
-# معمارية منصة العشّاب
+# Al-Ashab Platform Architecture
 
-## 1. النظرة العامة
+## 1. Overview
 
-تعمل المنصة كحل تجارة ومراسلات **متعدد المتاجر**. الخلفية هي Laravel، بينما توجد واجهة متجر مستقلة مكتوبة بـ React/Vite ولوحة تاجر بقوالب Blade وAlpine. لا تعتمد الواجهة العامة على مستخدم مسجل؛ بل يأتي سياق المتجر من `store_slug` داخل الرابط. أما لوحة التاجر فتستخدم جلسة ويب، وتستخدم واجهات الإدارة رمز Sanctum يحمل قدرة `dashboard:access`.
+The platform works as a **multi-store** commerce and messaging solution. The backend is Laravel, alongside an independent storefront written in React/Vite and a merchant dashboard built with Blade and Alpine templates. The public interface does not depend on a signed-in user; instead, the store context comes from the `store_slug` in the URL. The merchant dashboard uses a web session, and the admin APIs use a Sanctum token carrying the `dashboard:access` ability.
 
-| الطبقة | الموقع | الدور |
+| Layer | Location | Role |
 |---|---|---|
-| واجهة متجر العميل | [`src/`](../src/) | تصفح المنتجات، البحث، المفضلة، التقييمات، السلة، ورسالة الطلب عبر WhatsApp. |
-| واجهة الإدارة | [`resources/views/admin/`](../resources/views/admin/) | إدارة المنتجات والفئات والعملاء والرسائل والإعدادات وربط WhatsApp والتقارير. |
-| واجهة HTTP | [`routes/api.php`](../routes/api.php) و[`routes/web.php`](../routes/web.php) | الفصل بين API العامة وAPI التاجر وصفحات الويب وWebhooks. |
-| النطاق التجاري | [`ResolveMerchant`](../app/Http/Middleware/ResolveMerchant.php) و[`MerchantScope`](../app/Models/Scopes/MerchantScope.php) | تحديد المتجر وفرض المرشح `merchant_id` تلقائيًا. |
-| المنطق التجاري | [`app/Services/`](../app/Services/) | دورة الطلب، خصم المخزون، الردود الخارجية، وتشكيل صندوق الرسائل. |
-| العمل الخلفي والبث | [`app/Jobs/`](../app/Jobs/) و[`app/Events/`](../app/Events/) | معالجة Webhooks خارج مسار الاستجابة وبث الرسائل لحظيًا. |
-| تكامل WhatsApp | [`evolution/`](../evolution/) | Evolution API مع MySQL وRedis لحسابات WhatsApp المرتبطة بالتاجر. |
+| Customer storefront | [`src/`](../src/) | Browsing products, search, favorites, reviews, the cart, and the order message through WhatsApp. |
+| Admin interface | [`resources/views/admin/`](../resources/views/admin/) | Managing products, categories, customers, messages, settings, WhatsApp linking, and reports. |
+| HTTP interface | [`routes/api.php`](../routes/api.php) and [`routes/web.php`](../routes/web.php) | Separating the public API, the merchant API, the web pages, and webhooks. |
+| Business scope | [`ResolveMerchant`](../app/Http/Middleware/ResolveMerchant.php) and [`MerchantScope`](../app/Models/Scopes/MerchantScope.php) | Identifying the store and automatically enforcing the `merchant_id` filter. |
+| Business logic | [`app/Services/`](../app/Services/) | The order lifecycle, stock deduction, outbound replies, and shaping the inbox. |
+| Background work and broadcasting | [`app/Jobs/`](../app/Jobs/) and [`app/Events/`](../app/Events/) | Processing webhooks outside the response path and broadcasting messages in real time. |
+| WhatsApp integration | [`evolution/`](../evolution/) | Evolution API with MySQL and Redis for the WhatsApp accounts linked to the merchant. |
 
-## 2. العزل متعدد المتاجر
+## 2. Multi-Store Isolation
 
-المفتاح التنظيمي للمنصة هو `merchant_id`. النماذج التي تستخدم Trait [`BelongsToMerchant`](../app/Traits/BelongsToMerchant.php) تتلقى Global Scope. في طلبات العميل العامة، يقرأ [`ResolveMerchant`](../app/Http/Middleware/ResolveMerchant.php) اسم المتجر من `{merchant}`، ويضع المعرّف في الحاوية تحت `current_merchant_id`. في طلبات التاجر المحمية، يعتمد النطاق على المستخدم المصادق عليه. وعندما يغيب السياقان، يضيف النطاق الشرط `1 = 0`، أي أن النظام لا يعرض بيانات افتراضيًا.
+The platform's organizing key is `merchant_id`. Models that use the [`BelongsToMerchant`](../app/Traits/BelongsToMerchant.php) trait receive a Global Scope. In public customer requests, [`ResolveMerchant`](../app/Http/Middleware/ResolveMerchant.php) reads the store name from `{merchant}` and places the identifier in the container under `current_merchant_id`. In protected merchant requests, the scope relies on the authenticated user. When both contexts are absent, the scope adds the condition `1 = 0`, meaning the system shows no data by default.
 
-| نوع الطلب | مصدر التاجر | نتيجة عزل البيانات |
+| Request type | Merchant source | Result of data isolation |
 |---|---|---|
-| متجر عام | `/api/stores/{store_slug}/...` | يحدد `ResolveMerchant` التاجر من slug أو id احتياطيًا، ثم يفلتر النطاق كل نموذج معزول. |
-| لوحة/واجهة API للتاجر | جلسة Laravel أو `auth:sanctum` | يستنتج النطاق التاجر من `Auth::id()` ويمنع الموارد التابعة لتاجر آخر. |
-| Webhook خارجي | معرّف Meta أو اسم Evolution instance | تقوم مهمة المعالجة بتحديد التاجر صراحةً قبل إنشاء العميل أو الرسالة. |
-| سياق غير معروف | لا يوجد | يفشل الاستعلام بصورة مغلقة، فلا يعيد بيانات مشتركة أو عامة. |
+| Public store | `/api/stores/{store_slug}/...` | `ResolveMerchant` identifies the merchant from the slug, or the id as a fallback, then the scope filters every isolated model. |
+| Merchant dashboard/API | A Laravel session or `auth:sanctum` | The scope infers the merchant from `Auth::id()` and prevents resources belonging to another merchant. |
+| External webhook | A Meta identifier or an Evolution instance name | The processing job determines the merchant explicitly before creating the customer or the message. |
+| Unknown context | None | The query fails closed, so it returns no shared or public data. |
 
-> **قاعدة صيانة:** أي نموذج جديد يحتفظ ببيانات تخص متجرًا يجب أن يملك `merchant_id` ويستخدم `BelongsToMerchant` أو بديلًا مكافئًا موثقًا. أي Job أو أمر CLI يعمل خارج جلسة HTTP يجب أن يمرر المعرّف صراحة أو يستعمل `forMerchant()` بحذر.
+> **Maintenance rule:** Any new model that holds data belonging to a store must have a `merchant_id` and use `BelongsToMerchant` or a documented equivalent. Any Job or CLI command that runs outside an HTTP session must pass the identifier explicitly or use `forMerchant()` carefully.
 
-## 3. رحلة العميل والكتالوج
+## 3. The Customer Journey and the Catalog
 
-تنشئ [`src/services/api.js`](../src/services/api.js) عنوان API من `VITE_API_BASE_URL` و`VITE_STORE_SLUG` أو من الإعداد التشغيلي وقت التحميل. تحمل الصفحة [`Storefront`](../src/pages/Storefront.jsx) الفئات والمنتجات والإعدادات عبر React Query. يعتمد محتوى الواجهة على المنتجات النشطة فقط، ويعرض أحدث المنتجات والأكثر مبيعًا عبر نقاط نهاية مخصصة.
+[`src/services/api.js`](../src/services/api.js) builds the API address from `VITE_API_BASE_URL` and `VITE_STORE_SLUG` or from the runtime configuration at load time. The [`Storefront`](../src/pages/Storefront.jsx) page loads the categories, products, and settings through React Query. The interface content relies on active products only, and displays the newest and best-selling products through dedicated endpoints.
 
-| المرحلة | التنفيذ | الضابط الرئيس |
+| Stage | Implementation | Main control |
 |---|---|---|
-| عرض الكتالوج | `GET /api/stores/{merchant}/products` و`categories` | تصفية التاجر و`is_active=true` على الجانب الخادمي. |
-| العرض التفصيلي | [`ProductDetailsModal`](../src/components/ProductDetailsModal.jsx) | يحدّ الواجهة من الكمية حسب مخزون المنتج إن كان محددًا. |
-| السلة | [`useCart`](../src/hooks/useCart.js) | تخزين محلي آمن نسبيًا وتطبيع للبيانات وحدود المخزون في الواجهة. |
-| تأكيد الطلب | [`CartDrawer`](../src/components/CartDrawer.jsx) | جمع الاسم والهاتف والمنطقة والموافقة على الخصوصية. |
-| بناء الرسالة | [`CheckoutController`](../app/Http/Controllers/Api/CheckoutController.php) | إعادة التحقق من هوية المنتجات ومخزونها ورقم WhatsApp للتاجر قبل تكوين رابط `wa.me`. |
+| Displaying the catalog | `GET /api/stores/{merchant}/products` and `categories` | Merchant filtering and `is_active=true` on the server side. |
+| Detail view | [`ProductDetailsModal`](../src/components/ProductDetailsModal.jsx) | Limits the quantity in the interface according to the product's stock, if specified. |
+| Cart | [`useCart`](../src/hooks/useCart.js) | Relatively safe local storage, data normalization, and stock limits in the interface. |
+| Order confirmation | [`CartDrawer`](../src/components/CartDrawer.jsx) | Collecting the name, phone, and area, and the privacy consent. |
+| Building the message | [`CheckoutController`](../app/Http/Controllers/Api/CheckoutController.php) | Re-verifying the identity and stock of the products and the merchant's WhatsApp number before composing the `wa.me` link. |
 
-لا ينشئ تدفق السلة العام طلبًا في قاعدة البيانات؛ بل يصنع رابط رسالة WhatsApp يحوي تفاصيل الطلب. هذا اختيار وظيفي مهم: المتابعة الفعلية للطلب تتم داخل WhatsApp أو من لوحة الرسائل، لا بوابة دفع أو تدفق طلب ويب تقليدي.
+The public cart flow does not create an order in the database; it builds a WhatsApp message link containing the order details. This is an important functional choice: the actual follow-up of the order takes place inside WhatsApp or from the messages dashboard, not a payment gateway or a traditional web order flow.
 
-## 4. الطلبات والمخزون
+## 4. Orders and Stock
 
-تتولى [`OrderService`](../app/Services/OrderService.php) إنشاء طلبات لوحة الدردشة وتغيير حالتها. توثق الخدمة انتقالات الحالة وتستخدم معاملات قاعدة البيانات عند تغيير المخزون. تتيح [`OrderItemController`](../app/Http/Controllers/Api/OrderItemController.php) إضافة عناصر الطلب أو حذفها، وتُدخل مساراتها ضمن مجموعة التاجر المحمية.
+[`OrderService`](../app/Services/OrderService.php) handles creating orders from the chat dashboard and changing their status. The service documents status transitions and uses database transactions when stock changes. [`OrderItemController`](../app/Http/Controllers/Api/OrderItemController.php) allows adding or deleting order items, and its routes are included in the protected merchant group.
 
-| الكيان | علاقته | الغرض التشغيلي |
+| Entity | Relationship | Operational purpose |
 |---|---|---|
-| `Order` | ينتمي إلى `Customer` و`User`، وله عناصر | تمثيل الطلب الذي ينشأ من المحادثة. |
-| `OrderItem` | ينتمي إلى `Order` و`Product` | لقطة عنصر الطلب وكميته وسعره. |
-| `Product` | ينتمي إلى فئة وتاجر | يحتوي `stock_quantity` الاختياري وخصائص النشاط والعناية الخاصة والأكثر مبيعًا. |
-| `Customer` | ينتمي إلى تاجر وله رسائل وطلبات | يمثل جهة الاتصال على WhatsApp أو Messenger. |
+| `Order` | Belongs to `Customer` and `User`, and has items | Representing the order that originates from the conversation. |
+| `OrderItem` | Belongs to `Order` and `Product` | A snapshot of the order item, its quantity, and its price. |
+| `Product` | Belongs to a category and a merchant | Contains the optional `stock_quantity` and the active, special-care, and best-seller attributes. |
+| `Customer` | Belongs to a merchant and has messages and orders | Represents the contact on WhatsApp or Messenger. |
 
-عند تغيير حالة الطلب إلى حالة تتطلب التنفيذ أو الإلغاء، يجب أن يبقى أي تعديل للمخزون محصورًا في `OrderService`؛ تجنب التعديل المباشر من متحكم أو واجهة، لأن ذلك قد يتجاوز استعادة الكمية أو المعاملة الذرية.
+When the order status changes to a state that requires fulfillment or cancellation, any stock adjustment must remain confined to `OrderService`; avoid modifying it directly from a controller or the interface, because that could bypass quantity restoration or the atomic transaction.
 
-## 5. الرسائل والاتصالات الخارجية
+## 5. Messaging and External Connections
 
-تستقبل المنصة Webhooks من Meta على `/api/meta/webhook` ومن Evolution على `/api/webhook/evolution`. يتحقق [`VerifyMetaSignature`](../app/Http/Middleware/VerifyMetaSignature.php) من `X-Hub-Signature-256` بمفتاح تطبيق Meta، ويتحقق [`VerifyEvolutionWebhook`](../app/Http/Middleware/VerifyEvolutionWebhook.php) من ترويسة سرية قابلة للضبط. تستجيب نقطة النهاية سريعًا ثم تدفع المعالجة إلى [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php).
+The platform receives webhooks from Meta at `/api/meta/webhook` and from Evolution at `/api/webhook/evolution`. [`VerifyMetaSignature`](../app/Http/Middleware/VerifyMetaSignature.php) verifies `X-Hub-Signature-256` with the Meta app key, and [`VerifyEvolutionWebhook`](../app/Http/Middleware/VerifyEvolutionWebhook.php) verifies a configurable secret header. The endpoint responds quickly and then pushes the processing to [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php).
 
-| المصدر | ربط الرسالة بالتاجر | أثر المعالجة |
+| Source | Linking the message to the merchant | Effect of processing |
 |---|---|---|
-| WhatsApp Cloud API | `meta_phone_id` على مستخدم التاجر | إنشاء/تحديث العميل والرسالة، وتنزيل وسائط مسموحة عند توفر الرمز. |
-| Messenger | `meta_page_id` على مستخدم التاجر | إنشاء/تحديث العميل والرسالة في صندوق موحد. |
-| Evolution API | اسم instance بالصيغة `merchant_{id}` | يقرأ معرف التاجر من الاسم ويعالج حدث `messages.upsert`. |
-| الرد الصادر | منصة العميل المسجلة | يرسل [`MessageService`](../app/Services/MessageService.php) إلى Evolution أو Graph API ثم يحفظ الرسالة الصادرة. |
+| WhatsApp Cloud API | `meta_phone_id` on the merchant user | Creating/updating the customer and the message, and downloading permitted media when the token is available. |
+| Messenger | `meta_page_id` on the merchant user | Creating/updating the customer and the message in a unified inbox. |
+| Evolution API | An instance name in the form `merchant_{id}` | Reads the merchant ID from the name and processes the `messages.upsert` event. |
+| Outbound reply | The customer's registered platform | [`MessageService`](../app/Services/MessageService.php) sends to Evolution or the Graph API and then saves the outbound message. |
 
-يعالج Job وسائط WhatsApp عبر قائمة مضيفين مسموحين، واتصال HTTPS، وحد حجم 10 MiB، وأنواع MIME محددة. يبث الحدث [`MessageReceived`](../app/Events/MessageReceived.php) فورًا على القناة الخاصة `merchant.{merchantId}`، ويقصر تعريف القناة في [`routes/channels.php`](../routes/channels.php) الاستماع على صاحب الحساب نفسه.
+The Job processes WhatsApp media through an allowed-hosts list, an HTTPS connection, a 10 MiB size limit, and specific MIME types. The [`MessageReceived`](../app/Events/MessageReceived.php) event broadcasts immediately on the private channel `merchant.{merchantId}`, and the channel definition in [`routes/channels.php`](../routes/channels.php) restricts listening to the account owner only.
 
-## 6. لوحة التاجر
+## 6. The Merchant Dashboard
 
-تغطي [`AdminWebController`](../app/Http/Controllers/AdminWebController.php) صفحات الإدارة، وتحميها مجموعة `auth` في [`routes/web.php`](../routes/web.php). تستدعي صفحات Blade واجهات API الإدارية. يظل فصل الصفحات عن API واضحًا: حماية الصفحة جلسية على الخادم، بينما حماية API تاجرية عبر Sanctum وقدرة dashboard.
+[`AdminWebController`](../app/Http/Controllers/AdminWebController.php) covers the admin pages, protected by the `auth` group in [`routes/web.php`](../routes/web.php). The Blade pages call the admin APIs. The separation between pages and the API remains clear: page protection is session-based on the server, while API protection is merchant-based through Sanctum and the dashboard ability.
 
-| الصفحة | المسار | المهمة |
+| Page | Route | Task |
 |---|---|---|
-| لوحة المتابعة | `/admin/dashboard` | ملخص تشغيلي للتاجر. |
-| صندوق وارد موحد | `/admin/inbox` | مشاهدة المحادثات، الرد، إنشاء طلب من دردشة، وتعديل العناصر/الوسوم. |
-| العملاء | `/admin/customers` | عرض وإدارة Mini-CRM المرتبط بمنصات المحادثة. |
-| الفئات والمنتجات | `/admin/categories` و`/admin/products` | إدارة الكتالوج وحالة العناصر ووسائط المنتجات. |
-| التفاعل | `/admin/engagement` | متابعة التفضيلات والمراجعات والمراجعات المعلقة. |
-| الإعدادات | `/admin/settings` | العملة، رقم استقبال الطلبات، الشحن، ومعلومات Meta والتوصيل. |
-| WhatsApp | `/admin/whatsapp` | طلب QR والتحقق من حالة جلسة Evolution للتاجر. |
+| Monitoring dashboard | `/admin/dashboard` | An operational summary for the merchant. |
+| Unified inbox | `/admin/inbox` | Viewing conversations, replying, creating an order from a chat, and editing items/tags. |
+| Customers | `/admin/customers` | Viewing and managing the mini-CRM linked to the chat platforms. |
+| Categories and products | `/admin/categories` and `/admin/products` | Managing the catalog, item status, and product media. |
+| Engagement | `/admin/engagement` | Following preferences, reviews, and pending reviews. |
+| Settings | `/admin/settings` | Currency, the order-receiving number, shipping, and Meta and delivery information. |
+| WhatsApp | `/admin/whatsapp` | Requesting a QR code and checking the status of the merchant's Evolution session. |
 
-## 7. ملاحظات الاستعادة المعمارية
+## 7. Architectural Restoration Notes
 
-الحزمة لا تحتوي على migrations ولا تعريفات تهيئة Laravel ولا ملفات اعتماد PHP/Node. لذلك لا يمكن استنتاج مخطط قاعدة البيانات أو نسخ الحزم أو صيغة إعداد Evolution النهائية بصورة موثوقة من الشفرة وحدها. تفاصيل الأصول المفقودة والخطوات الترتيبية لاستعادتها موثقة في [`OPERATIONS.md`](OPERATIONS.md) و[`REPOSITORY-AUDIT.md`](REPOSITORY-AUDIT.md).
+The package contains no migrations, no Laravel bootstrap definitions, and no PHP/Node dependency files. Therefore, the database schema, the package versions, or the final Evolution configuration format cannot be reliably inferred from the code alone. The details of the missing assets and the ordered steps to restore them are documented in [`OPERATIONS.md`](OPERATIONS.md) and [`REPOSITORY-AUDIT.md`](REPOSITORY-AUDIT.md).

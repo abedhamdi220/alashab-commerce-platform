@@ -1,130 +1,130 @@
-# الدليل التشغيلي والاستعادة
+# Operations and Restoration Guide
 
-## 1. الغرض وحدود هذا الدليل
+## 1. Purpose and Limits of This Guide
 
-هذا الدليل يصف **كيف يستعاد ويشغّل المشروع بصورة صحيحة** من الحزمة الحالية. بعد دفعة الملفات الثانية، أصبحت ملفات Laravel الأساسية المتاحة (`composer.json` و`bootstrap/` و`config/` وmigrations وseeders و`public/` و`tests/`) وملفات Vite (`package.json` و`vite.config.js` وملف قفل pnpm) ضمن المستودع. ما زالت بعض ملفات الجذر غير متاحة، وعلى رأسها `artisan` وملف PHPUnit و`composer.lock`، لذلك يظل تشغيل Laravel الخلفي مشروطًا باستعادتها أو اعتماد بدائلها من المصدر الأصلي.
+This guide describes **how to properly restore and run the project** from the current package. After the second batch of files, the core Laravel files (`composer.json`, `bootstrap/`, `config/`, migrations, seeders, `public/`, and `tests/`) and the Vite files (`package.json`, `vite.config.js`, and the pnpm lock file) became available within the repository. Some root files are still unavailable, chiefly `artisan`, the PHPUnit file, and `composer.lock`, so running the backend Laravel remains conditional on restoring them or approving replacements from the original source.
 
-| متاح في الحزمة | ما يزال غير متاح | الأثر التشغيلي |
+| Available in the package | Still unavailable | Operational impact |
 |---|---|---|
-| متحكمات ونماذج وخدمات Laravel وRoutes وBlade و`composer.json` و`bootstrap/` و`config/` وmigrations وseeders وtests | `artisan` و`composer.lock` وملف PHPUnit | لا يمكن حسم تثبيت Composer أو تشغيل Artisan/PHPUnit من هذه النسخة وحدها. |
-| مصدر React واختبارات Vitest و`package.json` و`vite.config.js` و`pnpm-lock.yaml` | لا توجد نواقص لازمة لبناء الواجهة | اجتاز `pnpm test` و`pnpm build` في بيئة الفحص. |
-| Compose لخدمة Evolution وقالب `.env` | ملف Evolution `.env` ونسخة image موثقة/مقفلة | يجب اختيار نسخة معتمدة من Evolution وضبطها بقيم سرية خارج Git. |
+| Laravel controllers, models, services, routes, Blade, `composer.json`, `bootstrap/`, `config/`, migrations, seeders, and tests | `artisan`, `composer.lock`, and the PHPUnit file | The Composer installation or running Artisan/PHPUnit cannot be settled from this version alone. |
+| React source, Vitest tests, `package.json`, `vite.config.js`, and `pnpm-lock.yaml` | No shortfalls needed to build the frontend | `pnpm test` and `pnpm build` passed in the verification environment. |
+| The Compose file for the Evolution service and the `.env` template | The Evolution `.env` file and a documented/locked image version | An approved Evolution version must be chosen and configured with secret values outside Git. |
 
-> **قاعدة القرار:** لا تخمّن إصدارات Laravel أو PHP أو Node أو حزم Composer/Node. استعد ملفات الاعتماد من المصدر الأصلي أو من نسخة نشر ناجحة، ثم افحص توافقها مع الشفرة الموجودة قبل البدء في بيئة مشتركة أو إنتاجية.
+> **Decision rule:** Do not guess the versions of Laravel, PHP, Node, or the Composer/Node packages. Restore the dependency files from the original source or from a successful deployment, then check their compatibility with the existing code before starting in a shared or production environment.
 
-## 2. ترتيب الاستعادة المقترح
+## 2. Suggested Restoration Order
 
-ابدأ باستعادة `artisan` و`composer.lock` وملف PHPUnit من جذر Laravel الأصلي أو من artifact نشر ناجح، ثم ثبّت اعتماديات Composer وفق ملف القفل المعتمد. ملفات التهيئة وmigrations والواجهة أصبحت موجودة في المستودع. لا تستخدم `composer update` أو تثبيت نسخ عشوائية لاستبدال ملف القفل المفقود؛ ذلك قد ينتج توافقًا ظاهريًا فقط ويغير السلوك الأمني والتشغيلي.
+Start by restoring `artisan`, `composer.lock`, and the PHPUnit file from the original Laravel root or from a successful deployment artifact, then install the Composer dependencies according to the approved lock file. The configuration files, migrations, and the frontend are now in the repository. Do not use `composer update` or install random versions to replace the missing lock file; that may produce only apparent compatibility and change the security and operational behavior.
 
-| المرحلة | الإجراء | معيار الاكتمال |
+| Stage | Action | Completion criterion |
 |---|---|---|
-| 1. استعادة الجذر | استعادة `artisan` و`composer.lock` وملف PHPUnit من المصدر الأصلي، مع مراجعة توافقها مع [`composer.json`](../composer.json). | يمكن لأوامر Composer وArtisan والتكوين اختراق دورة bootstrap بنجاح. |
-| 2. تهيئة البيانات | استخدام migrations وseeders المرفوعة ومراجعة مخطط Media Library وطريقة إنشاء المستخدم/المتجر. | قاعدة التطوير تبنى نظيفًا ويظهر تاجر له `store_slug`. |
-| 3. تهيئة Laravel | إنشاء `.env` من [`.env.example`](../.env.example) ثم ضبط قاعدة البيانات والطوابير والبث والتكاملات. | ينجح `config:clear` و`config:cache` في البيئة المستهدفة. |
-| 4. تهيئة الواجهة | تنفيذ `pnpm install --frozen-lockfile` ثم إضافة متغيرات `VITE_*` وربط أصل API بمتجر اختبار. | تنجح اختبارات الواجهة والبناء وطلبات متجر الاختبار. |
-| 5. تشغيل العمليات | تشغيل HTTP وqueue worker وReverb/خدمة البث وفق النسخة المستعادة. | تصل رسالة اختبار إلى الصندوق وتظهر في القناة الخاصة للتاجر. |
-| 6. ربط Evolution | إنشاء `evolution/.env` من القالب وتشغيل الخدمات وربط QR عبر لوحة التاجر. | حالة instance تصبح `open` ويصل Webhook محمي إلى Laravel. |
+| 1. Restore the root | Restore `artisan`, `composer.lock`, and the PHPUnit file from the original source, reviewing their compatibility with [`composer.json`](../composer.json). | The Composer and Artisan commands and the configuration can get through the bootstrap cycle successfully. |
+| 2. Prepare the data | Use the uploaded migrations and seeders and review the Media Library schema and the user/store creation method. | The development database builds cleanly and a merchant with a `store_slug` appears. |
+| 3. Configure Laravel | Create `.env` from [`.env.example`](../.env.example), then set the database, queues, broadcasting, and integrations. | `config:clear` and `config:cache` succeed in the target environment. |
+| 4. Configure the frontend | Run `pnpm install --frozen-lockfile`, then add the `VITE_*` variables and connect the API origin to a test store. | The frontend tests and the build succeed, and the test store requests succeed. |
+| 5. Run the processes | Run HTTP, the queue worker, and Reverb/the broadcasting service according to the restored version. | A test message reaches the inbox and appears in the merchant's private channel. |
+| 6. Link Evolution | Create `evolution/.env` from the template, run the services, and link the QR code through the merchant dashboard. | The instance status becomes `open` and a protected webhook reaches Laravel. |
 
-## 3. اعتماديات يجب تثبيتها بعد استعادة manifests
+## 3. Dependencies to Install After Restoring the Manifests
 
-يكشف [`composer.json`](../composer.json) عن قيود اعتماديات PHP، لكنه لا يغني عن `composer.lock` المعتمد الذي ما زال غير متاح. في المقابل، استُعيدت اعتماديات الواجهة من imports الفعلية في المصدر وثُبتت في [`pnpm-lock.yaml`](../pnpm-lock.yaml) بعد اجتياز الاختبارات والبناء. ينبغي مراجعة نسخ PHP النهائية عند استعادة ملف قفل Composer، لا استبدالها بتخمينات.
+[`composer.json`](../composer.json) reveals the PHP dependency constraints, but it is no substitute for the approved `composer.lock`, which is still unavailable. By contrast, the frontend dependencies were restored from the actual imports in the source and locked in [`pnpm-lock.yaml`](../pnpm-lock.yaml) after the tests and the build passed. The final PHP versions should be reviewed when the Composer lock file is restored, not replaced with guesses.
 
-| المجال | الاعتماد المستنتج من الشفرة | الموضع الدال |
+| Area | Dependency inferred from the code | Indicative location |
 |---|---|---|
-| PHP/Laravel | Laravel framework، Sanctum، Queue، Broadcasting، HTTP Client، Soft Deletes | [`app/`](../app/) و[`routes/api.php`](../routes/api.php) |
-| وسائط PHP | `spatie/laravel-medialibrary` | [`Product`](../app/Models/Product.php) و[`Message`](../app/Models/Message.php) |
-| الواجهة | React، React DOM، TanStack React Query، Axios، Lucide React، Framer Motion، React Router | [`package.json`](../package.json) و[`src/`](../src/) |
-| البث في المتصفح | Laravel Echo وPusher JS، متوافق مع Reverb | [`src/services/echo.js`](../src/services/echo.js) |
-| الاختبارات | Vitest وTesting Library و`jest-dom` وJSDOM | [`src/test/setup.js`](../src/test/setup.js) و[`vite.config.js`](../vite.config.js) والاختبارات المرفقة |
+| PHP/Laravel | Laravel framework, Sanctum, Queue, Broadcasting, HTTP Client, Soft Deletes | [`app/`](../app/) and [`routes/api.php`](../routes/api.php) |
+| PHP media | `spatie/laravel-medialibrary` | [`Product`](../app/Models/Product.php) and [`Message`](../app/Models/Message.php) |
+| Frontend | React, React DOM, TanStack React Query, Axios, Lucide React, Framer Motion, React Router | [`package.json`](../package.json) and [`src/`](../src/) |
+| Browser broadcasting | Laravel Echo and Pusher JS, compatible with Reverb | [`src/services/echo.js`](../src/services/echo.js) |
+| Tests | Vitest, Testing Library, `jest-dom`, and JSDOM | [`src/test/setup.js`](../src/test/setup.js), [`vite.config.js`](../vite.config.js), and the bundled tests |
 
-## 4. ملفات التهيئة التي يجب أن توجد في Laravel
+## 4. Configuration Files That Must Exist in Laravel
 
-تستدعي الشفرة مفاتيح `merchant_integrations.*` و`model-activity.*`، وقد استُعيدت ملفات التهيئة المقابلة داخل [`config/`](../config/). لا تعتبر [`.env.example`](../.env.example) بديلًا عن ملفات Laravel config؛ هو فقط مصدر قيم البيئة. راجع القيم وتوافقها عند استعادة `artisan` وملف قفل Composer قبل أي نشر.
+The code calls the keys `merchant_integrations.*` and `model-activity.*`, and the corresponding configuration files have been restored inside [`config/`](../config/). Do not treat [`.env.example`](../.env.example) as a substitute for the Laravel config files; it is only a source of environment values. Review the values and their compatibility when `artisan` and the Composer lock file are restored, before any deployment.
 
-| ملف/قسم متوقع | المفاتيح التي تستخدمها الشفرة | الاستهلاك |
+| Expected file/section | Keys the code uses | Consumption |
 |---|---|---|
-| `config/merchant_integrations.php` | `default_country_code`، `meta.verify_token`، `meta.app_secret`، `meta.whatsapp_access_token`، `messenger.access_token` | Webhooks، WhatsApp Cloud API، Messenger، وإنشاء رابط checkout. |
-| القسم `evolution` ضمن الملف نفسه | `base_url`، `api_key`، `webhook_url`، `webhook_secret`، `webhook_header` | توليد instance، QR، ضبط Webhook، والردود الصادرة. |
-| `config/model-activity.php` | `enabled`، `level`، `days`، `include_ip`، `excluded_attributes` | Trait تسجيل تغييرات النماذج. |
-| إعداد البث | Reverb/Pusher connection وتعريف قناة خاصة | [`MessageReceived`](../app/Events/MessageReceived.php) وواجهة Echo. |
-| إعداد الصف | Queue connection وfailed jobs | [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php) و[`SendDeliveryNotification`](../app/Listeners/SendDeliveryNotification.php). |
+| `config/merchant_integrations.php` | `default_country_code`, `meta.verify_token`, `meta.app_secret`, `meta.whatsapp_access_token`, `messenger.access_token` | Webhooks, WhatsApp Cloud API, Messenger, and building the checkout link. |
+| The `evolution` section in the same file | `base_url`, `api_key`, `webhook_url`, `webhook_secret`, `webhook_header` | Generating the instance, the QR code, setting up the webhook, and outbound replies. |
+| `config/model-activity.php` | `enabled`, `level`, `days`, `include_ip`, `excluded_attributes` | A trait that logs model changes. |
+| Broadcasting configuration | A Reverb/Pusher connection and a private channel definition | [`MessageReceived`](../app/Events/MessageReceived.php) and the Echo interface. |
+| Queue configuration | The queue connection and failed jobs | [`ProcessMetaMessageJob`](../app/Jobs/ProcessMetaMessageJob.php) and [`SendDeliveryNotification`](../app/Listeners/SendDeliveryNotification.php). |
 
-## 5. تهيئة الخلفية وقاعدة البيانات
+## 5. Backend and Database Setup
 
-بعد استعادة manifests وmigrations، أنشئ ملف `.env` محليًا من القالب، ثم ولّد `APP_KEY` ضمن بيئة Laravel. استخدم قاعدة بيانات Laravel مستقلة عن قاعدة Evolution. يجب أن تسجل migrations جداول النماذج المستخدمة، بما في ذلك المستخدمين والمنتجات والفئات والعملاء والرسائل والطلبات وعناصرها والإعدادات والزوار والمفضلة والمراجعات، وجداول Spatie Media Library، وأي جداول مطلوبة للطوابير والبث والجلسات وفق drivers المختارة.
+After restoring the manifests and migrations, create a local `.env` file from the template, then generate `APP_KEY` within the Laravel environment. Use a Laravel database that is separate from the Evolution database. The migrations should register the tables of the models in use, including users, products, categories, customers, messages, orders and their items, settings, visitors, favorites, and reviews, the Spatie Media Library tables, and any tables required for queues, broadcasting, and sessions according to the chosen drivers.
 
-| التحقق | النتيجة المتوقعة | عند الفشل |
+| Check | Expected result | On failure |
 |---|---|---|
-| تاجر اختبار | مستخدم له `store_slug` فريد وبيانات API/WhatsApp المناسبة | راجع migration/seed أو حقل المستخدم؛ لا تمرر متجرًا غير موجود إلى المسارات العامة. |
-| إعدادات المتجر | مفاتيح `currency` و`whatsapp_number` و`free_shipping_threshold` مرتبطة بـ`merchant_id` | استخدم لوحة الإعدادات أو Seeder؛ رقم WhatsApp يجب أن يكون بصيغة دولية قابلة للتطبيع. |
-| وسائط المنتج | مجموعة `product_gallery` على disk `public` | تحقق من تهيئة Media Library والأذونات ووجهة التخزين. |
-| صفوف العمل | Job للرسائل يعمل دون التأثير في استجابة Webhook | شغّل worker دائمًا، واضبط failed jobs والرصد قبل الإنتاج. |
+| Test merchant | A user with a unique `store_slug` and the appropriate API/WhatsApp data | Review the migration/seed or the user field; do not pass a nonexistent store to the public routes. |
+| Store settings | The keys `currency`, `whatsapp_number`, and `free_shipping_threshold` tied to `merchant_id` | Use the settings dashboard or a Seeder; the WhatsApp number must be in an international format that can be normalized. |
+| Product media | The `product_gallery` collection on the `public` disk | Check the Media Library configuration, permissions, and the storage destination. |
+| Work queues | The message Job runs without affecting the webhook response | Always run a worker, and set up failed jobs and monitoring before production. |
 
-لا تضع رمز وصول WhatsApp أو Messenger داخل جدول إعدادات عام. تحفظ الشفرة رموز التاجر في حقول المستخدم مع Cast `encrypted`، بينما تعرض واجهة الإعدادات مؤشر وجود للرمز بدل القيمة. حافظ على هذا الفصل عند استعادة schema وواجهات الإدارة.
+Do not put a WhatsApp or Messenger access token in a general settings table. The code stores merchant tokens in user fields with an `encrypted` cast, while the settings interface shows a token-presence indicator instead of the value. Maintain this separation when restoring the schema and the admin interfaces.
 
-## 6. إعداد وبناء واجهة React
+## 6. Configuring and Building the React Frontend
 
-تدعم الواجهة إعدادًا وقت البناء ومتغيرات إعداد وقت التشغيل عبر `window.__APP_CONFIG__` أو `window.CONFIG`. تحتاج قيمة API إلى متجر محدد؛ مثل `http://127.0.0.1:8000/api/stores/demo-store`. تأكد أن قيمة `VITE_STORE_SLUG` تتوافق مع `store_slug` الفعلي حين لا يكون slug مضمّنًا داخل العنوان الأساسي.
+The frontend supports build-time configuration and runtime configuration variables through `window.__APP_CONFIG__` or `window.CONFIG`. The API value needs a specific store, such as `http://127.0.0.1:8000/api/stores/demo-store`. Make sure the value of `VITE_STORE_SLUG` matches the actual `store_slug` when the slug is not embedded in the base address.
 
-| المتغير | مثال آمن للتطوير | ملاحظات |
+| Variable | A safe development example | Notes |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://127.0.0.1:8000/api/stores/demo-store` | يجب أن ينتهي بجذر API المتجر، لا بجذر `/api` العام فقط. |
-| `VITE_STORE_SLUG` | `demo-store` | يستخدم لاستكمال العنوان عند الحاجة. |
-| `VITE_BACKEND_ORIGIN` | `http://127.0.0.1:8000` | يستخدم لتكوين عناوين الوسائط النسبية. |
-| `VITE_MEDIA_BASE_URL` | `http://127.0.0.1:8000` | يمكن توجيهه إلى CDN عند توفره. |
-| `VITE_REVERB_*` | بيئة Reverb المحلية أو الإنتاجية | اضبط TLS وhost وport بما يتوافق مع النشر. |
+| `VITE_API_BASE_URL` | `http://127.0.0.1:8000/api/stores/demo-store` | It must end with the store's API root, not merely the general `/api` root. |
+| `VITE_STORE_SLUG` | `demo-store` | Used to complete the address when needed. |
+| `VITE_BACKEND_ORIGIN` | `http://127.0.0.1:8000` | Used to build relative media addresses. |
+| `VITE_MEDIA_BASE_URL` | `http://127.0.0.1:8000` | Can be pointed to a CDN when available. |
+| `VITE_REVERB_*` | A local or production Reverb environment | Set TLS, host, and port to match the deployment. |
 
-ينشئ [`src/services/echo.js`](../src/services/echo.js) نقطة مصادقة بث محلية بصورة صريحة. قبل الإنتاج، راجع origin وTLS و`authEndpoint` لضمان أنه لا يبقى مرتبطًا بـ`localhost:8000` في build مرفوع، وراجع سياسة CORS ومسارات المصادقة بحسب شكل نشر الواجهة والخلفية.
+[`src/services/echo.js`](../src/services/echo.js) explicitly creates a local broadcast authentication endpoint. Before production, review the origin, TLS, and `authEndpoint` to ensure it does not remain tied to `localhost:8000` in an uploaded build, and review the CORS policy and the authentication routes according to how the frontend and the backend are deployed.
 
-## 7. تشغيل Evolution API
+## 7. Running Evolution API
 
-توجد خدمة Evolution في مجلد منفصل. انسخ [`evolution/.env.example`](../evolution/.env.example) إلى `evolution/.env`، وأدخل كلمات مرور طويلة ومختلفة وAPI key فريدًا. يجبر ملف Compose الحالي إدخال كلمتي مرور قاعدة البيانات بدل تمرير قيم افتراضية. حُدد منفذ Evolution على `127.0.0.1:8080`، لذلك يحتاج نشر خارجي إلى reverse proxy آمن أو شبكة داخلية مناسبة؛ لا تفتح واجهة الإدارة مباشرة للعامة بلا تحكم بالوصول.
+The Evolution service lives in a separate folder. Copy [`evolution/.env.example`](../evolution/.env.example) to `evolution/.env`, and enter long, different passwords and a unique API key. The current Compose file forces the entry of the two database passwords instead of passing default values. The Evolution port is bound to `127.0.0.1:8080`, so an external deployment needs a secure reverse proxy or a suitable internal network; do not open the admin interface directly to the public without access control.
 
-| خطوة Evolution | التنفيذ المطلوب | تحقق النجاح |
+| Evolution step | Required implementation | Success check |
 |---|---|---|
-| إنشاء الأسرار | ضبط `EVOLUTION_DB_PASSWORD` و`EVOLUTION_DB_ROOT_PASSWORD` و`AUTHENTICATION_API_KEY` في `evolution/.env` | لا توجد أي قيمة سرية في Git أو سجل الأوامر. |
-| تشغيل الحاويات | تشغيل Compose من مجلد `evolution/` بعد تثبيت Docker Compose | تصبح MySQL وRedis healthy ثم يبدأ Evolution API. |
-| تهيئة Laravel | ضبط `EVOLUTION_BASE_URL` و`EVOLUTION_API_KEY` وURL webhook عام وsecret مطابق | تعيد واجهة الحالة حالة يمكن قراءتها بدل 503. |
-| ربط التاجر | فتح `/admin/whatsapp` كتاجر، إنشاء/استعادة instance ومسح QR | تعيد الحالة `open` واسم instance بصيغة `merchant_{id}`. |
-| اختبار الرسالة | إرسال رسالة إلى الرقم المربوط | يصل `messages.upsert` بترويسة السر، ثم تظهر الرسالة في صندوق التاجر فقط. |
+| Create the secrets | Set `EVOLUTION_DB_PASSWORD`, `EVOLUTION_DB_ROOT_PASSWORD`, and `AUTHENTICATION_API_KEY` in `evolution/.env` | No secret value exists in Git or the command history. |
+| Run the containers | Run Compose from the `evolution/` folder after installing Docker Compose | MySQL and Redis become healthy and then Evolution API starts. |
+| Configure Laravel | Set `EVOLUTION_BASE_URL`, `EVOLUTION_API_KEY`, a public webhook URL, and a matching secret | The status interface returns a readable status instead of 503. |
+| Link the merchant | Open `/admin/whatsapp` as a merchant, create/restore the instance, and scan the QR code | The status returns `open` and the instance name in the form `merchant_{id}`. |
+| Test a message | Send a message to the linked number | `messages.upsert` arrives with the secret header, and then the message appears in that merchant's inbox only. |
 
-ملف [`create-evolution-database.sql`](../evolution/create-evolution-database.sql) صار قالبًا يدويًا. لا تنفذه قبل استبدال placeholder محليًا بالقيمة المطابقة لملف `evolution/.env`، ولا تحفظ النسخة المستبدلة. عند استخدام Compose كما هو، عادةً لا تحتاج هذا النص لأن MySQL ينشئ القاعدة والمستخدم من متغيرات البيئة؛ احتفظ به فقط لحالات التهيئة اليدوية.
+The file [`create-evolution-database.sql`](../evolution/create-evolution-database.sql) has become a manual template. Do not run it before replacing the placeholder locally with the value that matches the `evolution/.env` file, and do not save the substituted copy. When using Compose as is, you usually do not need this script because MySQL creates the database and the user from environment variables; keep it only for manual setup cases.
 
-## 8. Webhooks وMeta
+## 8. Webhooks and Meta
 
-يحتاج Meta إلى endpoint عام HTTPS. يستقبل النظام طلب التحقق من `GET /api/meta/webhook` باستخدام `META_VERIFY_TOKEN`، ويتحقق من طلبات `POST` عبر HMAC SHA-256 ومفتاح التطبيق. يسجل `ProcessMetaMessageJob` الرسائل بعد العثور على تاجر مطابق لـ`meta_phone_id` أو `meta_page_id`. لذلك لا تعِد توجيه webhooks إلى بيئة قبل ضبط هذه المعرفات على حساب التاجر الصحيح.
+Meta needs a public HTTPS endpoint. The system receives the verification request at `GET /api/meta/webhook` using `META_VERIFY_TOKEN`, and verifies `POST` requests via HMAC SHA-256 and the app key. `ProcessMetaMessageJob` records messages after finding a merchant that matches `meta_phone_id` or `meta_page_id`. Therefore, do not redirect webhooks to an environment before setting these identifiers on the correct merchant account.
 
-| endpoint | الحماية | شرط التشغيل |
+| Endpoint | Protection | Operating condition |
 |---|---|---|
-| `GET /api/meta/webhook` | `META_VERIFY_TOKEN` | متاح فقط لإجراء تحقق Meta. |
-| `POST /api/meta/webhook` | `X-Hub-Signature-256` و`META_APP_SECRET` | Queue worker نشط ومعرفات Meta محفوظة للتاجر. |
-| `POST /api/webhook/evolution` | ترويسة `EVOLUTION_WEBHOOK_HEADER` وقيمة secret مطابقة | instance Evolution معدة على URL عام HTTPS. |
-| `/api/broadcasting/auth` | مصادقة التاجر | Reverb وبروتوكول القناة الخاصة مهيآن. |
+| `GET /api/meta/webhook` | `META_VERIFY_TOKEN` | Available only for Meta verification. |
+| `POST /api/meta/webhook` | `X-Hub-Signature-256` and `META_APP_SECRET` | An active queue worker and the Meta identifiers saved for the merchant. |
+| `POST /api/webhook/evolution` | The `EVOLUTION_WEBHOOK_HEADER` header and a matching secret value | An Evolution instance configured to a public HTTPS URL. |
+| `/api/broadcasting/auth` | Merchant authentication | Reverb and the private channel protocol configured. |
 
-## 9. فحص ما قبل الإنتاج
+## 9. Pre-Production Checks
 
-تحتاج بيئة الإنتاج إلى خادم HTTP دائم وworker صف دائم وخدمة بث دائمة أو بديل مدعوم. استخدم supervisor أو systemd أو منصة حاويات أو خدمة مدارة بحسب بنية الاستضافة. لا يكفي تشغيل عملية worker في جلسة terminal عابرة.
+The production environment needs a persistent HTTP server, a persistent queue worker, and a persistent broadcasting service or a supported alternative. Use supervisor, systemd, a container platform, or a managed service according to the hosting architecture. Running a worker process in a transient terminal session is not enough.
 
-| المجال | فحص إلزامي قبل الإطلاق |
+| Area | Mandatory check before launch |
 |---|---|
-| الأسرار | لا توجد ملفات `.env` أو tokens أو كلمات مرور في Git، وجميع مفاتيح الإنتاج مولدة حديثًا. |
-| الحماية | HTTPS مفعل، CORS مقيد بأصول الواجهة، rate limits عاملة، والتحقق من Webhooks مفعل. |
-| العزل | اختبار متجرين مختلفين والتأكد أن المورد التابع لأحدهما يعيد 404/نتيجة فارغة للآخر. |
-| الطلبات | اختبار مخزون محدود، إنشاء طلب من الدردشة، إلغاء/تغيير حالة، واستعادة الكمية عند الحاجة. |
-| الرسائل | اختبار وصول WhatsApp وMessenger إن فُعلا، ورد صادر، وبث حي إلى التاجر الصحيح فقط. |
-| النسخ الاحتياطي | نسخ دورية لقاعدة Laravel ووسائط Media Library وبيانات Evolution، واختبار استعادة فعلي. |
-| الرصد | سجلات مركزية، تنبيه failed jobs، ومراقبة HTTP/queue/Redis/MySQL وإعادة تشغيل الخدمة. |
+| Secrets | No `.env` files, tokens, or passwords in Git, and all production keys freshly generated. |
+| Protection | HTTPS enabled, CORS restricted to the frontend origins, rate limits working, and webhook verification enabled. |
+| Isolation | Test two different stores and confirm that a resource belonging to one returns 404/an empty result for the other. |
+| Orders | Test limited stock, creating an order from chat, cancelling/changing the status, and restoring quantity when needed. |
+| Messages | Test the arrival of WhatsApp and Messenger if enabled, an outbound reply, and a live broadcast to the correct merchant only. |
+| Backups | Periodic backups of the Laravel database, the Media Library media, and the Evolution data, and an actual restore test. |
+| Monitoring | Central logs, failed-jobs alerting, and monitoring of HTTP/queue/Redis/MySQL and service restarts. |
 
-## 10. التشغيل اليومي والاستجابة للحوادث
+## 10. Daily Operation and Incident Response
 
-راقب فشل jobs قبل أن يصبح صندوق الرسائل صامتًا. إذا تعذر وصول الرسائل، ابدأ بالتحقق من توقيع Webhook أو ترويسة Evolution ثم من worker ثم من مطابقة `meta_phone_id` أو اسم instance. إذا بقيت رسائل العميل في حالة خارجية فقط، لا تعِد إرسالها تلقائيًا من دون تشخيص idempotency؛ المهمة تستخدم `platform_message_id` لمنع التكرار.
+Monitor job failures before the message inbox goes silent. If messages fail to arrive, start by checking the webhook signature or the Evolution header, then the worker, then the match of `meta_phone_id` or the instance name. If customer messages remain in an external state only, do not resend them automatically without diagnosing idempotency; the job uses `platform_message_id` to prevent duplication.
 
-| العرض | نقاط التشخيص الأولى | إجراء آمن |
+| Symptom | First diagnostic points | Safe action |
 |---|---|---|
-| صفحة المتجر لا تحمل منتجات | عنوان `VITE_API_BASE_URL` وslug وCORS واستجابة `/products` | استخدم متجر اختبار وتحقق من أن المنتج نشط. |
-| Checkout لا يعطي رابط WhatsApp | إعداد `whatsapp_number` وصيغة الرقم ومخزون العناصر | اضبط الرقم من لوحة التاجر ولا تضعه في كود الواجهة. |
-| لوحة WhatsApp تعيد 503 أو 502 | Evolution health و`EVOLUTION_*` وURL Webhook | لا تعطل تحقق السر لتجاوز المشكلة؛ أصلح الإعداد أو الشبكة. |
-| الرسائل الواردة لا تظهر | توقيع/secret، worker، user mapping، بث Reverb | افحص سجلات التطبيق والـqueue قبل إعادة ربط QR. |
-| فشل تخفيض المخزون | صلاحية إنشاء order item وانتقالات `OrderService` وtransaction | لا تعدّل `stock_quantity` يدويًا إلا ضمن إجراء تصحيحي موثق. |
+| The storefront page does not load products | The `VITE_API_BASE_URL` address, the slug, CORS, and the `/products` response | Use a test store and verify that the product is active. |
+| Checkout does not give a WhatsApp link | The `whatsapp_number` setting, the number format, and the items' stock | Set the number from the merchant dashboard and do not put it in the frontend code. |
+| The WhatsApp dashboard returns 503 or 502 | Evolution health, `EVOLUTION_*`, and the webhook URL | Do not disable secret verification to get around the problem; fix the configuration or the network. |
+| Incoming messages do not appear | Signature/secret, worker, user mapping, Reverb broadcasting | Check the application and queue logs before re-linking the QR code. |
+| Stock deduction fails | Permission to create an order item, the `OrderService` transitions, and the transaction | Do not edit `stock_quantity` manually except within a documented corrective procedure. |
 
-لإطار مراجعة الحزمة وحدود التحقق الحالية، راجع [`REPOSITORY-AUDIT.md`](REPOSITORY-AUDIT.md). ولتفاصيل المسارات، راجع [`API.md`](API.md).
+For the package review framework and the limits of the current verification, see [`REPOSITORY-AUDIT.md`](REPOSITORY-AUDIT.md). For the route details, see [`API.md`](API.md).

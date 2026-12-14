@@ -1,77 +1,77 @@
-# سجل فحص الحزمة وحالة الاستعادة
+# Package Audit Log and Restoration Status
 
-## 1. نطاق الفحص
+## 1. Audit Scope
 
-تم استخراج الدفعة الأولى المكونة من خمسة أرشيفات إلى شجرة مصدر موحدة، ثم دُمجت دفعة ثانية تضمنت خمسة أرشيفات وملفات `composer.json` و`package.json` و`vite.config.js`. فُحصت مسارات كل الأرشيفات قبل الاستخراج لمنع المسارات المطلقة أو اجتياز المجلدات. بعد استعادة manifests الواجهة شُغلت اختبارات React/Vite وبناء الإنتاج؛ ولم تُشغل شفرة Laravel لأن `artisan` وPHP/Composer غير متاحين في بيئة الفحص.
+The first batch of five archives was extracted into a unified source tree, then a second batch containing five archives and the files `composer.json`, `package.json`, and `vite.config.js` was merged. The paths of all archives were checked before extraction to prevent absolute paths or directory traversal. After restoring the frontend manifests, the React/Vite tests and the production build were run; the Laravel code was not run because `artisan` and PHP/Composer are unavailable in the verification environment.
 
-| الأرشيف/المجلد | المحتوى الذي يضيفه | ملاحظات |
+| Archive/folder | Content it adds | Notes |
 |---|---|---|
-| `app.zip` → [`app/`](../app/) | منطق Laravel: متحكمات ونماذج وخدمات وJobs وmiddleware | يتضمن كتالوجًا وطلبات ورسائل وعزل متاجر وربط Meta/Evolution. |
-| `routes.zip` → [`routes/`](../routes/) | API وWeb وBroadcasting وConsole routes | يوضح العقود ونطاقات الحماية. |
-| `resources.zip` → [`resources/`](../resources/) | Blade لإدارة التاجر وواجهة Laravel وتطبيقات CSS/JS بسيطة | يضم لوحة التاجر ومركز الرسائل وإعدادات الربط. |
-| `src.zip` → [`src/`](../src/) | React storefront، hooks، services، assets، tests | يعتمد على Vite وحزم لم يأت manifestها. |
-| `evolution.zip` → [`evolution/`](../evolution/) | Compose لخدمة Evolution وتهيئة DB | حُصّنت القيم السرية الصريحة قبل الرفع. |
-| دفعة الاستكمال → [`bootstrap/`](../bootstrap/) و[`config/`](../config/) و[`database/`](../database/) و[`public/`](../public/) و[`tests/`](../tests/) | ملفات تشغيل Laravel ومخطط البيانات والاختبارات وواجهة الخادم | رُفعت migrations وseeders؛ لقطة SQLite المحلية استُبعدت لأنها حالة تشغيل مولدة. |
-| ملفات الاستكمال المباشرة | [`composer.json`](../composer.json) و[`package.json`](../package.json) و[`vite.config.js`](../vite.config.js) | تم استعادة manifest PHP، وتوسيع اعتماديات الواجهة وVitest وإضافة [`pnpm-lock.yaml`](../pnpm-lock.yaml). |
+| `app.zip` → [`app/`](../app/) | Laravel logic: controllers, models, services, Jobs, and middleware | Includes the catalog, orders, messages, store isolation, and Meta/Evolution linking. |
+| `routes.zip` → [`routes/`](../routes/) | API, Web, Broadcasting, and Console routes | Clarifies the contracts and the protection scopes. |
+| `resources.zip` → [`resources/`](../resources/) | Blade for merchant administration, the Laravel interface, and simple CSS/JS applications | Includes the merchant dashboard, the messaging center, and the linking settings. |
+| `src.zip` → [`src/`](../src/) | The React storefront, hooks, services, assets, tests | Depends on Vite and packages whose manifest had not arrived. |
+| `evolution.zip` → [`evolution/`](../evolution/) | Compose for the Evolution service and the DB setup | Explicit secret values were hardened before upload. |
+| The completion batch → [`bootstrap/`](../bootstrap/), [`config/`](../config/), [`database/`](../database/), [`public/`](../public/), and [`tests/`](../tests/) | Laravel runtime files, the data schema, the tests, and the server interface | Migrations and seeders were uploaded; the local SQLite snapshot was excluded because it is a generated runtime state. |
+| Direct completion files | [`composer.json`](../composer.json), [`package.json`](../package.json), and [`vite.config.js`](../vite.config.js) | The PHP manifest was restored, the frontend and Vitest dependencies were expanded, and [`pnpm-lock.yaml`](../pnpm-lock.yaml) was added. |
 
-## 2. ما تم التحقق منه
+## 2. What Was Verified
 
-فُحصت تعريفات المسارات، الدوال العامة في المتحكمات والخدمات، نماذج الملكية والعلاقات، مراجع متغيرات البيئة، تكاملات Meta/Evolution، مكونات React، وملفات الاختبار. كما نُفذ فحص بنية للأرشيفات قبل الاستخراج وفحص بحثي محلي عن مواضع محتملة للأسرار. وبعد استعادة واجهة البناء، نُفذت اختبارات Vitest وبناء Vite. لا يغطي ذلك تشغيل Laravel أو قاعدة بيانات خدمة أو طابور أو حاويات، إذ تتطلب هذه الجوانب أصولًا وبيئة ما زالت غير متاحة.
+The route definitions, the public functions in the controllers and services, the ownership models and relationships, the environment variable references, the Meta/Evolution integrations, the React components, and the test files were reviewed. A structural check of the archives was also performed before extraction, along with a local search scan for possible locations of secrets. After restoring the build interface, the Vitest tests and the Vite build were run. This does not cover running Laravel, a service database, a queue, or containers, since these aspects require assets and an environment that are still unavailable.
 
-| التحقق | النتيجة | الدليل/التفسير |
+| Check | Result | Evidence/interpretation |
 |---|---|---|
-| سلامة مسارات الأرشيف | ناجح | لم تظهر مسارات مطلقة أو `..` قابلة لاجتياز مجلد الهدف. |
-| الاستخراج | ناجح | نتجت شجرة موحدة من 104 ملفات داخل المجلدات الخمسة. |
-| فهم API والعزل | مكتمل تحليليًا | راجع [`ARCHITECTURE.md`](ARCHITECTURE.md) و[`API.md`](API.md). |
-| فحص الأسرار الصريحة | عُثر على كلمات مرور Evolution سابقة | استبدلت بالقوالب ومتغيرات البيئة؛ راجع [`SECURITY.md`](SECURITY.md). |
-| PHP syntax lint | غير منفذ | مفسر PHP غير متاح في بيئة الفحص. |
-| Composer install/Artisan | غير منفذ | أصبح `composer.json` موجودًا، لكن `artisan` و`composer.lock` غير مرفقين ولا يتوفر Composer. |
-| Node install/Vite build/Vitest | ناجح | استُعيدت الاعتماديات في `package.json` وثُبتت في `pnpm-lock.yaml`؛ مرّت 10 اختبارات في 4 ملفات ونجح `pnpm build`. |
-| Docker Compose runtime | غير منفذ | لا توجد قيم البيئة الحقيقية ولا قرار معتمد لإصدار Evolution. |
-| DB migration/seed | غير منفذ | migrations وseeders أصبحت مرفوعة، لكن تشغيل Laravel يتطلب `artisan` وبيئة PHP. |
+| Archive path integrity | Passed | No absolute paths or `..` that could traverse the target folder appeared. |
+| Extraction | Passed | A unified tree of 104 files resulted within the five folders. |
+| Understanding the API and isolation | Analytically complete | See [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`API.md`](API.md). |
+| Scan for explicit secrets | Previous Evolution passwords were found | Replaced with templates and environment variables; see [`SECURITY.md`](SECURITY.md). |
+| PHP syntax lint | Not executed | A PHP interpreter is unavailable in the verification environment. |
+| Composer install/Artisan | Not executed | `composer.json` is now present, but `artisan` and `composer.lock` are not attached and Composer is unavailable. |
+| Node install/Vite build/Vitest | Passed | The dependencies were restored in `package.json` and locked in `pnpm-lock.yaml`; 10 tests in 4 files passed and `pnpm build` succeeded. |
+| Docker Compose runtime | Not executed | There are no real environment values and no approved decision on the Evolution version. |
+| DB migration/seed | Not executed | The migrations and seeders are now uploaded, but running Laravel requires `artisan` and a PHP environment. |
 
-## 3. الأصول الناقصة اللازمة لتشغيل كامل
+## 3. Missing Assets Needed for Full Operation
 
-هذه العناصر ليست استنتاجات شكلية، بل متطلبات مباشرة لأوامر البناء والتشغيل في Laravel/Vite. يجب استعادتها من المصدر الأصلي أو من artifact نشر موثوق؛ إنشاء بدائل تخمينية قد يخفي مشاكل في المخطط أو إصدارات dependencies.
+These items are not formal inferences, but direct requirements for the Laravel/Vite build and run commands. They must be restored from the original source or from a trusted deployment artifact; creating speculative replacements may hide problems in the schema or in dependency versions.
 
-| الأصل الناقص | لماذا هو مهم | مصدر الاستعادة المفضل |
+| Missing asset | Why it matters | Preferred restoration source |
 |---|---|---|
-| `artisan` | تمكين دورة Laravel وعمليات الترحيل والتكوين والاختبار. | جذر مشروع Laravel الأصلي المطابق. |
-| `composer.lock` | تثبيت إصدارات PHP/Laravel/Sanctum/Spatie المتوافقة تكراريًا. | artifact CI ناجح أو نسخة أصلية مطابقة للنشر. |
-| `phpunit.xml` أو `phpunit.xml.dist` | تهيئة بيئة اختبار Laravel وقاعدة بيانات الاختبار. | جذر مشروع Laravel الأصلي أو معيار اختبار معتمد من الفريق. |
-| ملفات نشر/CI | توحيد البناء والاختبار والنشر والبيئات. | منصة CI أو infrastructure-as-code المملوك للفريق. |
-| توثيق Meta/Evolution الخاص بالحساب | ربط التطبيق الحقيقي والأرقام والـwebhooks دون تعريض الأسرار. | مدير الأسرار وسجل إعدادات الفريق، لا Git. |
+| `artisan` | Enabling the Laravel cycle and the migration, configuration, and testing operations. | The matching original Laravel project root. |
+| `composer.lock` | Installing compatible PHP/Laravel/Sanctum/Spatie versions reproducibly. | A successful CI artifact or an original copy matching the deployment. |
+| `phpunit.xml` or `phpunit.xml.dist` | Configuring the Laravel test environment and the test database. | The original Laravel project root or a test standard approved by the team. |
+| Deployment/CI files | Standardizing the build, testing, deployment, and environments. | The CI platform or the infrastructure-as-code owned by the team. |
+| Account-specific Meta/Evolution documentation | Linking the real application, numbers, and webhooks without exposing secrets. | The secrets manager and the team's configuration log, not Git. |
 
-## 4. التعديلات المضافة إلى النسخة المرفوعة
+## 4. Modifications Added to the Uploaded Version
 
-أضيفت وثائق تشغيل ومعمارية وAPI وأمان، وقوالب بيئة، وقواعد تجاهل Git. وبعد دفعة الاستكمال أضيفت ملفات Laravel والمخطط والاختبارات وmanifest الواجهة وملف القفل. لم يتغير منطق Laravel التشغيلي؛ التغييرات في الواجهة اقتصرت على استكمال الاعتماديات وإعداد Vitest وإصلاح سياق اختبار السلة. كما عُقمت إعدادات Evolution حتى لا يرفع المستودع كلمة مرور قابلة للاستخدام.
+Operations, architecture, API, and security documents, environment templates, and Git ignore rules were added. After the completion batch, the Laravel files, the schema, the tests, the frontend manifest, and the lock file were added. The operational Laravel logic did not change; the frontend changes were limited to completing the dependencies, setting up Vitest, and fixing the cart test context. The Evolution settings were also sanitized so that the repository does not publish a usable password.
 
-| التعديل | السبب | الأثر |
+| Modification | Reason | Impact |
 |---|---|---|
-| [`README.md`](../README.md) | تعريف المشروع وحالته وحدود الحزمة | يوضح لأي قارئ كيفية التنقل والبدء. |
-| [`docs/`](.) | توثيق معماري وتشغيلي وAPI وأمان وسجل فحص | يفصل الشرح عن الشفرة ويجعل الاستلام مهنيًا. |
-| [`.env.example`](../.env.example) | توثيق عقد متغيرات البيئة المستنتج من الشفرة | لا يحتوي على أسرار ولا يحل محل ملفات config. |
-| [`evolution/.env.example`](../evolution/.env.example) | فصل إعداد Evolution السري عن Compose | يفرض إنشاء ملف محلي قبل التشغيل. |
-| [`evolution/docker-compose.yml`](../evolution/docker-compose.yml) | إزالة كلمات مرور MySQL النصية | يحتاج متغيرات بيئة إلزامية بدل قيمة مضمنة. |
-| [`evolution/create-evolution-database.sql`](../evolution/create-evolution-database.sql) | إزالة كلمة مرور SQL النصية | أصبح قالبًا يدويًا واضحًا. |
-| [`.gitignore`](../.gitignore) | منع الأسرار والمخرجات والاعتماديات | يستبعد أيضًا `database/*.sqlite` و`public/build/` وcache Laravel كي لا ترفع حالات تشغيل مولدة. |
-| [`package.json`](../package.json) و[`pnpm-lock.yaml`](../pnpm-lock.yaml) و[`pnpm-workspace.yaml`](../pnpm-workspace.yaml) | استعادة اعتماديات الواجهة وبناء قابل للتكرار | يعرّف React وEcho وVitest ومكتبات الاختبار، ويقصر scripts المسموحة وقت التثبيت على `esbuild`. |
-| [`vite.config.js`](../vite.config.js) و[`src/hooks/useCart.test.jsx`](../src/hooks/useCart.test.jsx) | تمكين اختبارات الواجهة المرفقة | يضيف JSDOM وملف التهيئة ويغلف اختبار السلة بمزودي التطبيق الفعليين. |
+| [`README.md`](../README.md) | Defining the project, its status, and the package's limits | Shows any reader how to navigate and get started. |
+| [`docs/`](.) | Architecture, operations, API, security documentation, and an audit log | Separates the explanation from the code and makes the handover professional. |
+| [`.env.example`](../.env.example) | Documenting the environment-variable contract inferred from the code | Contains no secrets and does not replace the config files. |
+| [`evolution/.env.example`](../evolution/.env.example) | Separating the secret Evolution configuration from Compose | Forces creating a local file before running. |
+| [`evolution/docker-compose.yml`](../evolution/docker-compose.yml) | Removing the plaintext MySQL passwords | Needs mandatory environment variables instead of an embedded value. |
+| [`evolution/create-evolution-database.sql`](../evolution/create-evolution-database.sql) | Removing the plaintext SQL password | Became a clear manual template. |
+| [`.gitignore`](../.gitignore) | Preventing secrets, outputs, and dependencies | Also excludes `database/*.sqlite`, `public/build/`, and the Laravel cache so that generated runtime states are not uploaded. |
+| [`package.json`](../package.json), [`pnpm-lock.yaml`](../pnpm-lock.yaml), and [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) | Restoring the frontend dependencies and a repeatable build | Defines React, Echo, Vitest, and the testing libraries, and limits the install-time scripts allowed to `esbuild`. |
+| [`vite.config.js`](../vite.config.js) and [`src/hooks/useCart.test.jsx`](../src/hooks/useCart.test.jsx) | Enabling the bundled frontend tests | Adds JSDOM and the setup file and wraps the cart test with the actual application providers. |
 
-## 5. خطة تحقق بعد استعادة الجذر
+## 5. Verification Plan After Restoring the Root
 
-بعد توفير الأصول الناقصة، نفّذ التحقق على بيئة معزولة وببيانات اختبار. ابدأ بالبناء والاختبارات قبل أي ربط WhatsApp حقيقي، ثم انتقل إلى اختبارات التكامل والـwebhooks بتوقيعات صحيحة، وأختم باختبار عزل متجرين مستقلين.
+After providing the missing assets, carry out the verification in an isolated environment with test data. Start with the build and the tests before any real WhatsApp linking, then move to integration tests and webhooks with valid signatures, and conclude with a test of two independent stores' isolation.
 
-| المرحلة | اختبار القبول | النتيجة المطلوبة |
+| Stage | Acceptance test | Required result |
 |---|---|---|
-| PHP | بعد استعادة `artisan` وملف قفل Composer: تثبيت dependencies وتشغيل lint/tests وArtisan diagnostics | لا توجد أخطاء تحميل أو config أو migration. |
-| Frontend | تثبيت dependencies من lockfile وتشغيل unit tests ثم build | تم التحقق بالفعل: تمر اختبارات `useCart` و`useSettings` و`mediaUrl` و`ProductCard` وينتج build. |
-| Public API | متجر اختبار وفئات ومنتجات وتقييمات وسلة | لا يظهر أي مورد لتاجر مختلف وتنتج السلة رابطًا صحيحًا فقط بعد التحقق. |
-| Admin API | رمز Sanctum بتاجر اختبار | يمكنه إدارة موارده فقط ولا يستطيع الوصول إلى مورد تاجر آخر. |
-| Messages | Webhook موقع/مؤمن وqueue worker | تحفظ رسالة واحدة دون تكرار وتبث على القناة الخاصة الصحيحة. |
-| Evolution | instance اختبار وQR وsecret | تنشأ جلسة وحالة `open` وتصل رسالة اختبار. |
-| Production readiness | backup/restore وmonitoring وTLS | توجد أدلة عملية على الاستعادة والتنبيه عند فشل worker أو webhook. |
+| PHP | After restoring `artisan` and the Composer lock file: install dependencies and run lint/tests and Artisan diagnostics | No loading, config, or migration errors. |
+| Frontend | Install dependencies from the lockfile and run unit tests then build | Already verified: the `useCart`, `useSettings`, `mediaUrl`, and `ProductCard` tests pass and the build is produced. |
+| Public API | A test store, categories, products, reviews, and a cart | No resource of a different merchant appears, and the cart produces a valid link only after verification. |
+| Admin API | A Sanctum token for a test merchant | It can manage its own resources only and cannot reach another merchant's resource. |
+| Messages | A signed/secured webhook and a queue worker | One message is saved without duplication and is broadcast on the correct private channel. |
+| Evolution | A test instance, a QR code, and a secret | A session is created with the `open` status and a test message arrives. |
+| Production readiness | Backup/restore, monitoring, and TLS | There is practical evidence of restoration and of alerting when a worker or webhook fails. |
 
-## 6. خلاصة التقييم
+## 6. Summary of the Assessment
 
-الحزمة منظمة بصورة جيدة على مستوى تقسيم المسؤوليات: الواجهة، لوحة الإدارة، طبقة API، العزل متعدد المتاجر، والرسائل منفصلة بوضوح. أصبحت ملفات البناء والتهيئة والمخطط والاختبارات الأمامية ضمن المستودع، وثبتت الواجهة فعليًا بمرور 10 اختبارات ونجاح build. يبقى الحد الرئيس هو دورة Laravel الخلفية: لا يزال `artisan` و`composer.lock` وملف PHPUnit وبيئة PHP/Composer غائبين. لذلك يقدم هذا المستودع مصدرًا أوثق وقابلًا للتحقق جزئيًا، مع توثيق صريح لما يلزم لإثبات تشغيل الخلفية قبل الإطلاق.
+The package is well organized in terms of the division of responsibilities: the interface, the admin dashboard, the API layer, multi-store isolation, and messaging are clearly separated. The build, configuration, schema, and frontend test files are now in the repository, and the frontend was verified in practice with 10 tests passing and a successful build. The main limit remains the backend Laravel cycle: `artisan`, `composer.lock`, the PHPUnit file, and a PHP/Composer environment are still absent. This repository therefore offers a more trustworthy and partially verifiable source, with explicit documentation of what is needed to prove the backend runs before launch.
