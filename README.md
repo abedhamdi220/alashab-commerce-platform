@@ -1,85 +1,85 @@
-# منصة العشّاب للتجارة والمراسلات
+# Al-Ashab Commerce and Messaging Platform
 
-**منصة العشّاب** هي حزمة مصدرية لمنظومة تجارة إلكترونية عربية متعددة المتاجر. تجمع المنظومة واجهة متجر React/Vite موجهة للعميل، ولوحة تاجر مبنية بقوالب Laravel، وواجهة API لخدمات الكتالوج والطلبات والعملاء، إضافة إلى صندوق رسائل موحّد يتكامل مع WhatsApp عبر Evolution API ومع خدمات Meta. يعتمد التصميم على عزل بيانات كل تاجر عبر `merchant_id` و`store_slug` حتى يعمل كل متجر ضمن نطاقه الخاص.
+**Al-Ashab Platform** is a source package for an Arabic multi-store e-commerce system. The system combines a customer-facing React/Vite storefront, a merchant dashboard built with Laravel templates, and an API for catalog, order, and customer services, in addition to a unified inbox that integrates with WhatsApp through Evolution API and with Meta services. The design isolates each merchant's data through `merchant_id` and `store_slug` so that each store operates within its own scope.
 
-> **حالة الحزمة المرفوعة:** استُكملت الحزمة لاحقًا بملفات `composer.json` و`package.json` و`vite.config.js` ومجلدي `config/` و`bootstrap/` وmigrations وseeders و`public/` و`tests/`. أصبح بناء الواجهة واختباراتها متاحين وموثقين. ما يزال ملفا `artisan` و`phpunit.xml` و`composer.lock` غير متاحين ضمن المرفقات، لذلك تبقى اختبارات Laravel الخلفية وتثبيت Composer النهائيين معلّقين على استعادتها أو اعتمادها من المصدر الأصلي.
+> **Status of the uploaded package:** The package was later completed with the files `composer.json`, `package.json`, and `vite.config.js`, the `config/` and `bootstrap/` folders, migrations, seeders, `public/`, and `tests/`. The frontend build and its tests are now available and documented. The `artisan`, `phpunit.xml`, and `composer.lock` files are still unavailable among the attachments, so the backend Laravel tests and the final Composer installation remain pending their recovery or approval from the original source.
 
-| المجال | المكوّن | المسؤولية الفعلية |
+| Area | Component | Actual responsibility |
 |---|---|---|
-| واجهة العميل | [`src/`](src/) | متجر React يعرض المنتجات والفئات والتقييمات والمفضلة والسلة، ويحوّل الطلب إلى رسالة WhatsApp جاهزة. |
-| الخلفية | [`app/`](app/) | نماذج Laravel ومتحكمات API وخدمات الطلبات والرسائل ومهام الويبهوك والأحداث. |
-| التوجيه | [`routes/`](routes/) | واجهات المتجر العامة، مسارات التاجر المحمية، صفحات لوحة الإدارة، وقنوات البث الخاصة. |
-| لوحة التاجر | [`resources/views/admin/`](resources/views/admin/) | إدارة المنتجات والفئات والعملاء والمراسلات والإعدادات وربط WhatsApp والتقارير. |
-| تشغيل WhatsApp | [`evolution/`](evolution/) | خدمة Evolution API محليًا مع MySQL وRedis عبر Compose. |
+| Customer interface | [`src/`](src/) | A React storefront that displays products, categories, reviews, favorites, and the cart, and turns the order into a ready-made WhatsApp message. |
+| Backend | [`app/`](app/) | Laravel models, API controllers, order and message services, webhook jobs, and events. |
+| Routing | [`routes/`](routes/) | Public storefront interfaces, protected merchant routes, admin dashboard pages, and private broadcast channels. |
+| Merchant dashboard | [`resources/views/admin/`](resources/views/admin/) | Managing products, categories, customers, messaging, settings, WhatsApp linking, and reports. |
+| WhatsApp runtime | [`evolution/`](evolution/) | The Evolution API service locally with MySQL and Redis through Compose. |
 
-## كيف تعمل المنظومة
+## How the System Works
 
-يتعرف العميل إلى متجر محدد من خلال المسار `/api/stores/{store_slug}/...`. يعيّن الوسيط [`ResolveMerchant`](app/Http/Middleware/ResolveMerchant.php) التاجر، ثم يفرض [`MerchantScope`](app/Models/Scopes/MerchantScope.php) التصفية على النماذج المعزولة. بذلك تبقى المنتجات والفئات والإعدادات والطلبات والعملاء والرسائل ضمن متجر واحد، ويكون السلوك افتراضيًا مغلقًا عند غياب سياق التاجر.
+The customer identifies a specific store through the path `/api/stores/{store_slug}/...`. The [`ResolveMerchant`](app/Http/Middleware/ResolveMerchant.php) middleware sets the merchant, then [`MerchantScope`](app/Models/Scopes/MerchantScope.php) enforces filtering on the isolated models. As a result, products, categories, settings, orders, customers, and messages stay within a single store, and the behavior is fail-closed by default when the merchant context is absent.
 
 ```mermaid
 flowchart LR
-    C[عميل المتجر] --> R[React Storefront]
-    R -->|API مع store_slug| L[Laravel API]
+    C[Store customer] --> R[React Storefront]
+    R -->|API with store_slug| L[Laravel API]
     L --> T[ResolveMerchant + MerchantScope]
-    T --> D[(قاعدة بيانات Laravel)]
-    R -->|إنشاء رسالة الطلب| W[رابط wa.me]
-    A[تاجر مسجّل] --> P[لوحة Laravel]
+    T --> D[(Laravel database)]
+    R -->|Build order message| W[wa.me link]
+    A[Registered merchant] --> P[Laravel dashboard]
     P -->|Sanctum + dashboard:access| L
-    M[WhatsApp / Messenger] --> H[Webhooks محمية]
+    M[WhatsApp / Messenger] --> H[Protected Webhooks]
     H --> Q[Queue Job]
     Q --> D
-    Q --> B["بث لحظي إلى merchant.{id}"]
-    P <-->|صندوق رسائل| B
+    Q --> B["Real-time broadcast to merchant.{id}"]
+    P <-->|Inbox| B
     P --> E[Evolution API]
 ```
 
-| رحلة الاستخدام | التسلسل |
+| Usage journey | Sequence |
 |---|---|
-| التصفح والشراء | الواجهة تطلب الفئات والمنتجات النشطة، تحفظ السلة محليًا، تتحقق الخلفية من الأسعار والمخزون، ثم تنشئ رابط `wa.me` بالطلب بدل إنشاء دفع أو طلب قاعدة بيانات مباشر. |
-| الإدارة | يسجل التاجر دخوله عبر جلسة الويب أو رمز Sanctum، ثم يدير الفئات والمنتجات والوسائط والإعدادات من لوحة الإدارة. |
-| المراسلات | يصل Webhook من Meta أو Evolution، يمر عبر تحقق التوقيع/السر، ثم تنشئ مهمة صف رسالة/عميلًا معزولين للتاجر وتبث الحدث إلى قناة خاصة. |
-| معالجة الطلب من الدردشة | ينشئ التاجر طلبًا من المحادثة، يضيف عناصره أو يحذفها، ويحدّث حالة الطلب؛ تتولى خدمة الطلبات تحديث المخزون ضمن معاملات قاعدة البيانات. |
+| Browsing and buying | The frontend requests the active categories and products, saves the cart locally, the backend verifies prices and stock, and then builds a `wa.me` link with the order instead of creating a payment or a direct database order. |
+| Administration | The merchant signs in through a web session or a Sanctum token, then manages categories, products, media, and settings from the admin dashboard. |
+| Messaging | A Webhook arrives from Meta or Evolution, passes through signature/secret verification, then a queue job creates a message/customer isolated to the merchant and broadcasts the event to a private channel. |
+| Handling an order from chat | The merchant creates an order from the conversation, adds or removes its items, and updates the order status; the order service handles updating the stock within database transactions. |
 
-## أقسام المنصة
+## Platform Sections
 
-الواجهة العامة، المعرّفة في [`src/pages/Storefront.jsx`](src/pages/Storefront.jsx)، تشمل البحث والفلاتر والفئات والمنتجات الأكثر مبيعًا وقسم العناية الخاصة والتقييمات ونموذج الاستشارة والسلة. تستخدم الواجهة `React Query` لتخزين نتائج المتجر مؤقتًا، وتدير `useCart` الكميات والمخزون والتخزين المحلي، بينما يبني [`CheckoutController`](app/Http/Controllers/Api/CheckoutController.php) رسالة WhatsApp بعد التحقق الخادمي من المنتجات المتاحة.
+The public interface, defined in [`src/pages/Storefront.jsx`](src/pages/Storefront.jsx), includes search, filters, categories, best-selling products, the special care section, reviews, the consultation form, and the cart. The frontend uses `React Query` to cache store results, and `useCart` manages quantities, stock, and local storage, while [`CheckoutController`](app/Http/Controllers/Api/CheckoutController.php) builds the WhatsApp message after server-side verification of the available products.
 
-| القسم | نقطة البداية | التفاصيل التشغيلية |
+| Section | Entry point | Operational details |
 |---|---|---|
-| الكتالوج | [`ProductController`](app/Http/Controllers/Api/ProductController.php) و[`CategoryController`](app/Http/Controllers/Api/CategoryController.php) | عرض المنتجات النشطة للمتجر، وعرض كامل كتالوج التاجر إداريًا، مع صور/فيديو عبر Spatie Media Library. |
-| العملاء والتفاعل | [`CustomerController`](app/Http/Controllers/Api/CustomerController.php)، [`FavoriteController`](app/Http/Controllers/Api/FavoriteController.php)، [`ReviewController`](app/Http/Controllers/Api/ReviewController.php) | Mini-CRM، المفضلة المرتبطة بزائر المتجر، ومراجعات تخضع للموافقة أو الرفض. |
-| الطلبات | [`OrderService`](app/Services/OrderService.php) و[`OrderItemController`](app/Http/Controllers/Api/OrderItemController.php) | إنشاء الطلبات من الدردشة، تغيير الحالة، خصم/استعادة المخزون، وإدارة عناصر الطلب. |
-| الرسائل | [`MessageService`](app/Services/MessageService.php) و[`ProcessMetaMessageJob`](app/Jobs/ProcessMetaMessageJob.php) | صندوق وارد موحّد وردود WhatsApp/Messenger وتخزين وسائط الرسائل المقبولة ضمن حد حجمي. |
-| الاتصال الخارجي | [`WebhookController`](app/Http/Controllers/WebhookController.php) و[`WhatsAppConnectionController`](app/Http/Controllers/Api/WhatsAppConnectionController.php) | تحقق Webhooks، تشغيل جلسة Evolution لكل تاجر باسم `merchant_{id}`، وإدارة QR وحالة الاتصال. |
+| Catalog | [`ProductController`](app/Http/Controllers/Api/ProductController.php) and [`CategoryController`](app/Http/Controllers/Api/CategoryController.php) | Displaying the store's active products, and displaying the merchant's full catalog administratively, with images/video through Spatie Media Library. |
+| Customers and engagement | [`CustomerController`](app/Http/Controllers/Api/CustomerController.php), [`FavoriteController`](app/Http/Controllers/Api/FavoriteController.php), [`ReviewController`](app/Http/Controllers/Api/ReviewController.php) | A mini-CRM, favorites tied to the storefront visitor, and reviews subject to approval or rejection. |
+| Orders | [`OrderService`](app/Services/OrderService.php) and [`OrderItemController`](app/Http/Controllers/Api/OrderItemController.php) | Creating orders from chat, changing the status, deducting/restoring stock, and managing order items. |
+| Messages | [`MessageService`](app/Services/MessageService.php) and [`ProcessMetaMessageJob`](app/Jobs/ProcessMetaMessageJob.php) | A unified inbox, WhatsApp/Messenger replies, and storing accepted message media within a size limit. |
+| External connectivity | [`WebhookController`](app/Http/Controllers/WebhookController.php) and [`WhatsAppConnectionController`](app/Http/Controllers/Api/WhatsAppConnectionController.php) | Verifying webhooks, running an Evolution session for each merchant named `merchant_{id}`, and managing the QR code and connection status. |
 
-## البدء الصحيح
+## Getting Started the Right Way
 
-ابدأ بدليل [`docs/OPERATIONS.md`](docs/OPERATIONS.md) لأنه يصف الاستعادة المطلوبة قبل محاولة التشغيل. يشرح [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) التدفقات والعزل متعدد المتاجر، ويعرض [`docs/API.md`](docs/API.md) خريطة واجهات HTTP، أما [`docs/SECURITY.md`](docs/SECURITY.md) فيوضح معالجة الأسرار والضوابط الحالية. سجل الفحص وحدود التحقق المتاحة موجود في [`docs/REPOSITORY-AUDIT.md`](docs/REPOSITORY-AUDIT.md).
+Start with the [`docs/OPERATIONS.md`](docs/OPERATIONS.md) guide because it describes the restoration required before attempting to run. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains the flows and the multi-store isolation, [`docs/API.md`](docs/API.md) presents a map of the HTTP interfaces, and [`docs/SECURITY.md`](docs/SECURITY.md) explains secrets handling and the current controls. The audit log and the limits of the available verification are in [`docs/REPOSITORY-AUDIT.md`](docs/REPOSITORY-AUDIT.md).
 
-| الوثيقة | الاستخدام |
+| Document | Use |
 |---|---|
-| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | إعداد البيئة، ترتيب الاستعادة، تشغيل العمال والبث وEvolution، وقائمة تحقق ما قبل الإنتاج. |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | طبقات التطبيق، نموذج العزل، الكيانات، وتسلسلات العمل. |
-| [`docs/API.md`](docs/API.md) | المسارات العامة والمحمية وWebhooks وقنوات البث. |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | التعامل مع المفاتيح، الأسرار التي أزيلت من المصدر، ومراجعة الضوابط. |
-| [`docs/REPOSITORY-AUDIT.md`](docs/REPOSITORY-AUDIT.md) | ما استُلم، ما ينقص لاستعادة التشغيل، وما تم التحقق منه. |
+| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Environment setup, restoration order, running the workers, broadcasting, and Evolution, and a pre-production checklist. |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | The application layers, the isolation model, the entities, and the work sequences. |
+| [`docs/API.md`](docs/API.md) | Public and protected routes, webhooks, and broadcast channels. |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Handling keys, the secrets that were removed from the source, and a review of the controls. |
+| [`docs/REPOSITORY-AUDIT.md`](docs/REPOSITORY-AUDIT.md) | What was received, what is missing to restore operation, and what was verified. |
 
-## الحماية وإدارة الأسرار
+## Protection and Secrets Management
 
-أزيلت كلمات المرور الصريحة التي كانت موجودة في ملفات Evolution من النسخة المرفوعة، وحُولت إلى متغيرات إلزامية في [`evolution/docker-compose.yml`](evolution/docker-compose.yml). استخدم [`.env.example`](.env.example) و[`evolution/.env.example`](evolution/.env.example) كقوالب فقط، ولا ترفع ملفات `.env` أو مفاتيح Meta أو رموز الوصول أو بيانات الإنتاج إلى Git. توثّق تفاصيل التشغيل الآمن في [`docs/SECURITY.md`](docs/SECURITY.md).
+The explicit passwords that were present in the Evolution files were removed from the uploaded version and converted into mandatory variables in [`evolution/docker-compose.yml`](evolution/docker-compose.yml). Use [`.env.example`](.env.example) and [`evolution/.env.example`](evolution/.env.example) as templates only, and do not commit `.env` files, Meta keys, access tokens, or production data to Git. The details of safe operation are documented in [`docs/SECURITY.md`](docs/SECURITY.md).
 
-## الاختبارات والتحقق
+## Tests and Verification
 
-أُعيدت اعتماديات الواجهة المتوافقة مع imports المرفقة وأضيف ملف القفل [`pnpm-lock.yaml`](pnpm-lock.yaml) وإعداد Vitest في [`vite.config.js`](vite.config.js). مرّت **10 اختبارات في 4 ملفات** تشمل السلة والإعدادات والوسائط وبطاقات المنتجات، ونجح أيضًا بناء Vite الإنتاجي. أُصلح غلاف اختبار السلة ليحاكي مزودي React Query والإشعارات المستخدمين في التطبيق الفعلي.
+The frontend dependencies compatible with the bundled imports were restored, and the [`pnpm-lock.yaml`](pnpm-lock.yaml) lock file and the Vitest configuration in [`vite.config.js`](vite.config.js) were added. **10 tests in 4 files** passed, covering the cart, settings, media, and product cards, and the production Vite build also succeeded. The cart test wrapper was fixed to simulate the React Query and notification providers used in the actual application.
 
-| نطاق التحقق | الحالة | الحد المتبقي |
+| Verification scope | Status | Remaining limit |
 |---|---|---|
-| React/Vite | ناجح: `pnpm test` و`pnpm build` | يتطلب بيئة Node وpnpm المتوافقة. |
-| Laravel/PHP | مؤجل | المرفقات لا تزال تفتقد `artisan` وملف PHPUnit، كما لم يتوفر مفسر PHP/Composer في بيئة الفحص. |
-| قاعدة البيانات | migrations وseeders مرفوعة | لقطة SQLite المحلية لم تُرفع لأنها حالة تشغيل مولدة؛ تُستخدم migrations بدلًا منها. |
+| React/Vite | Passed: `pnpm test` and `pnpm build` | Requires a compatible Node and pnpm environment. |
+| Laravel/PHP | Deferred | The attachments still lack `artisan` and a PHPUnit file, and a PHP/Composer interpreter was not available in the verification environment. |
+| Database | Migrations and seeders uploaded | The local SQLite snapshot was not uploaded because it is a generated runtime state; migrations are used instead. |
 
-للتفاصيل وسجل الفحص المحدث، راجع [`docs/REPOSITORY-AUDIT.md`](docs/REPOSITORY-AUDIT.md).
+For details and the updated audit log, see [`docs/REPOSITORY-AUDIT.md`](docs/REPOSITORY-AUDIT.md).
 
-## الترخيص والملكية
+## License and Ownership
 
-لم تتضمن المرفقات الأصلية ملف ترخيص. يجب أن يحدد مالك المشروع الترخيص وسياسة الملكية قبل أي مشاركة خارج فريقه. يبقى هذا المستودع خاصًا إلى أن يقرر المالك خلاف ذلك.
+The original attachments did not include a license file. The project owner must specify the license and the ownership policy before any sharing outside their team. Until a license is added, all rights are reserved by the project owner by default.
